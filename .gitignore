@@ -1,0 +1,16 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Generated experiment & audit outputs (reproduced from code)
+results/*.json
+!results/.gitkeep
+exp5_witnesses/*.json
+cleanroom_audit/*.json
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
