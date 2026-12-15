@@ -25,7 +25,7 @@ STEPS = [
     ("Clean-Room Audit 3 (DS-MITM 9R Ceiling)", "cleanroom_audit/audit_3_dsmitm.py", "cleanroom_audit"),
     ("Clean-Room Audit 4 (+0 GE Repair Verification)", "cleanroom_audit/audit_4_repair.py", "cleanroom_audit"),
     ("Clean-Room Unified Audit Compiler", "cleanroom_audit/compile_final_audit.py", "cleanroom_audit"),
-    ("Unified Three-Metric Cost Units (Table 1)", "exp5_witnesses/cost_units_mitm.py", "."),
+    ("Unified Three-Metric Cost Units (GE / S-box / Full-Round)", "exp5_witnesses/cost_units_mitm.py", "."),
     ("Witness 1: 7R LLBC-128-128 SK-KP MITM", "exp5_witnesses/witness_1_7r_128_kp.py", "."),
     ("Witness 2: 9R LLBC-128-128 Splice-and-Cut 2R-IS", "exp5_witnesses/witness_2_9r_128_sc_2ris.py", "."),
     ("Witness 3: 7R LLBC-128-256 H-Independent KP (5 H)", "exp5_witnesses/witness_3_7r_256_kp_5H.py", "."),

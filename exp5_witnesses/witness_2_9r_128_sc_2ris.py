@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Table 6 W2. Replay the m=2 configuration from exp1b_fig_10r_push with Eq. (5)."""
+"""Witness W2 (9R LLBC-128-128 2R-IS). Replay the m=2 configuration from exp1b_fig_10r_push with Eq. (5)."""
 
 import json
 import os

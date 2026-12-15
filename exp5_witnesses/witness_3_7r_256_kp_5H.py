@@ -55,7 +55,7 @@ class LockedOracle256:
 
 
 def recover_master_key_from_KF(lo0, hi0, lo1, hi1, H_func):
-    """Invert the first two subkey pairs using Eq. (9)-(10)."""
+    """Invert the first two subkey pairs using the forward-H^2 Feistel key-schedule recurrence."""
     kp1 = (lo1 << 64) | hi0
     kp0 = (lo0 << 64) | ((hi1 ^ H_func(H_func(kp1)) ^ RC256) & MASK64)
     return kp0, kp1

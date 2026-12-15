@@ -1,6 +1,6 @@
 # LLBC Single-Key MITM Cryptanalysis & Zero-GE Design Repair (Reproducibility Artifact)
 
-Clean-room reproducibility artifact for single-key Meet-in-the-Middle (MITM), Differential-MITM (Diff-MITM), Demirci-Selcuk MITM (DS-MITM), and +0 GE / +0 depth wire-only design repairs on **LLBC-128-128** and **LLBC-128-256** under the exact proposal specification (True Eq. (5): $B(x) = x \oplus (x \lll (b_1+b_2)) \oplus (x \lll (2b_1+b_2)) \oplus (x \lll (2b_1+2b_2))$, with both `fig` and `code` branch orderings and 5 independent $H$ completions for LLBC-128-256).
+Clean-room reproducibility artifact for single-key Meet-in-the-Middle (MITM), Differential-MITM (Diff-MITM), Demirci-Selcuk MITM (DS-MITM), and +0 GE / +0 depth wire-only design repairs on **LLBC-128-128** and **LLBC-128-256** under the exact proposal specification (True Eq. (5) `MixWord`: $B(x) = x \oplus (x \lll (b_1+b_2)) \oplus (x \lll (2b_1+b_2)) \oplus (x \lll (2b_1+2b_2))$, with both `fig` and `code` branch orderings and 5 independent $H$ completions for LLBC-128-256).
 
 ## Quick Start
 
@@ -27,18 +27,17 @@ python3 verify_all.py
 - **Zero-GE / Zero-Depth Design Repair**:
   - **Primary recommended**: `(7, 20) + G'_wire64_s7` (secondary: `(17, 56) + G'_wire64_s7`), achieving $R_f = (4,4,4,4)$ across (`fig`/`code`, fwd/bwd), 128/128 4R bit-level diffusion, MixWord ranks `(64, 63, 64)`, even/odd 16-bit word-pair `cross(G^2) = [24, 16]` (vs. `[0, 0]` for `G_orig`), `rot4_ker(H'^2) = 29`, and full 6R/7R/8R KP-MITM resistance across both branch orderings.
 
-## Paper Table-to-Script Mapping
+## Verification Modules by Cryptanalysis Topic
 
-| Paper Table | Description | Reproducing Script(s) |
-|---|---|---|
-| Table 1 | Unified three-metric cost comparison ($T_{\text{GE}}, T_{\text{S-box}}, T_{\text{full}}$) | `exp5_witnesses/cost_units_mitm.py` |
-| Table 2 | LLBC-128-128 System A (7R KP, 8R `code` & 9R `fig` SK-CP) | `cleanroom_audit/audit_1_sk_128.py`, `exp1_sysA_128/exp1a_verify_8r_and_proof.py` |
-| Table 3 | LLBC-128-256 $H$-independent System A (7R KP & 8R 2R-PIS) | `cleanroom_audit/audit_2_sk_256.py`, `exp2_sysA_256/exp2_live_verify.py` |
-| Table 4 | 9R DS-MITM ceiling & live verification | `cleanroom_audit/audit_3_dsmitm.py`, `exp3_dsmitm/dsmitm_live_verify.py` |
-| Table 5 | LLBC-128-256 10R Diff-MITM trails & 11R codebook boundary | `specs/best_dmitm_256.json`, `test_spec.py`, `exp5_witnesses/cost_units_mitm.py` |
-| Table 6 | Live reduced-key-space witnesses W1--W4 | `exp5_witnesses/witness_1..4*.py` |
-| Table 7 | Key-schedule linear algebra (`G_orig`, `G_swap`, `G'_wire64_s7`, `H'_wire128_s7`) | `cleanroom_audit/audit_4_repair.py`, `exp6_repair/exp6_repair_eval.py` |
-| Table 8 | Zero-GE diffusion & KP-MITM resistance (`(7,20)` primary, `(17,56)` secondary) | `cleanroom_audit/audit_4_repair.py`, `cleanroom_audit/compile_final_audit.py`, `exp6_repair/exp6_repair_eval.py` |
+Scripts are organized by invariant cryptanalysis topic rather than mutable manuscript table/section numbers:
+
+- **Specification & Unified Cost Model**: `test_spec.py`, `exp5_witnesses/cost_units_mitm.py` — True Eq. (5) `MixWord`, published round constants, `fig`/`code` branch orderings, 5 $H$ completions, and unified three-metric cost normalization ($T_{\text{GE}}, T_{\text{S-box}}, T_{\text{full}}$).
+- **System A (LLBC-128-128 Direct MITM)**: `cleanroom_audit/audit_1_sk_128.py`, `exp1_sysA_128/exp1a_verify_8r_and_proof.py` — 7R low-data KP-MITM, 8R `code` `1R-IS@(0)` and 9R `fig` `2R-IS@(0,1)` SK-CP Splice-and-Cut, plus 4-convention key-schedule bit-order robustness.
+- **System A (LLBC-128-256 $H$-Independent MITM)**: `cleanroom_audit/audit_2_sk_256.py`, `exp2_sysA_256/exp2_live_verify.py` — 7R KP-MITM, 8R `2R-PIS` with prefix-trie early-abort, and forward-$H^2$ Feistel master-key inversion.
+- **System B-1 (Deterministic DS-MITM)**: `cleanroom_audit/audit_3_dsmitm.py`, `exp3_dsmitm/dsmitm_live_verify.py` — 8R/9R universal ceiling (`2+5+2`, `1+5+3`), 6R distinguisher parameter walls, and live consistency checks.
+- **System B-2 (Conditional Diff-MITM & Fixed-Key Audit)**: `specs/best_dmitm_256.json`, `exp5_witnesses/cost_units_mitm.py`, `core/verify_all_256.py` — 10R `1_PP+7+2` trails, 100-key empirical fixed-key collapse contrast, and 11R codebook boundary.
+- **Live Reduced-Key-Space Witnesses (W1--W4)**: `exp5_witnesses/witness_1..4*.py` — End-to-end reduced-key-space key recovery and wrong-key null controls under strict `oracle.lock()` (zero extra verification queries).
+- **Zero-GE / Zero-Depth Fixed-Wiring Repair**: `cleanroom_audit/audit_4_repair.py`, `cleanroom_audit/compile_final_audit.py`, `exp6_repair/exp6_repair_eval.py` — 4-direction 4R bit-level diffusion, repaired key-schedule algebra (`G'_wire64_s7`, `H'_wire128_s7`), and 6R--8R KP-MITM screening (`(7,20)` primary, `(17,56)` secondary).
 
 ## Directory Layout
 

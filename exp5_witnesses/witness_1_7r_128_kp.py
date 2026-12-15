@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Table 6 W1. The Eq. (5) rank split is 19 + 7. Use 13 + 7 unknown coordinates."""
+"""Witness W1 (7R LLBC-128-128 KP-MITM). The Eq. (5) rank split is 19 + 7. Use 13 + 7 unknown coordinates."""
 
 import json
 import os
