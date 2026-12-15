@@ -26,6 +26,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import S1, S2, MASK64, rotl64, round_enc, key_schedule_128
 from diag_diffusion_ks import build_mixword_deps, nibble_input_bits
 from verify_all_256 import make_H_completions, key_schedule_256
@@ -61,7 +62,7 @@ def v_sbox64(x, lut16):
 
 def v_mixword(ml, mr, b1, b2):
     a = v_rotl64(ml, 2*b1 + b2) ^ v_rotl64(ml, b1 + 2*b2) ^ v_rotl64(ml, 2*b1 + 2*b2)
-    b = mr ^ v_rotl64(mr, b1 + b2) ^ v_rotl64(mr, b1 + 2*b2) ^ v_rotl64(mr, 2*b1 + 2*b2)
+    b = mr ^ v_rotl64(mr, b1 + b2) ^ v_rotl64(mr, 2*b1 + b2) ^ v_rotl64(mr, 2*b1 + 2*b2)
     return a ^ b
 
 
@@ -99,11 +100,11 @@ def v_round_enc(L, R, lo, hi, rc, b1, b2, order):
     return R ^ U64(lo) ^ mw, T
 
 
-def v_enc_full(L0, R0, subkeys, b1, b2, order, rc0=1):
+def v_enc_full(L0, R0, subkeys, b1, b2, order, rc0=RC128):
     L, R = L0.copy(), R0.copy()
     states = [(L, R)]
     for t, (lo, hi) in enumerate(subkeys):
-        L, R = v_round_enc(L, R, lo, hi, rotl64(rc0, t), b1, b2, order)
+        L, R = v_round_enc(L, R, lo, hi, round_constant(rc0, t), b1, b2, order)
         states.append((L, R))
     return states
 
@@ -167,14 +168,14 @@ def eval_5r_offline_vec(dx_arr, y, s1_map, s2_map, base_L, base_T, b1, b2, order
     return ((dL[1:] >> U64(y)) & U64(1)).tobytes()
 
 
-def v_partial_dec_rout2(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, rc0=1, perturb=False):
+def v_partial_dec_rout2(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, rc0=RC128, perturb=False):
     s1_r1 = out_info["s1_nibs_Rm1"]
     s2_r2 = out_info["s2_nibs_Rm2"]
     s1_r2 = out_info["s1_nibs_Rm2"]
     lo_Rm1, hi_Rm1 = subkeys[total_r - 1]
     lo_Rm2, hi_Rm2 = subkeys[total_r - 2]
-    rc_Rm1 = rotl64(rc0, total_r - 1)
-    rc_Rm2 = rotl64(rc0, total_r - 2)
+    rc_Rm1 = round_constant(rc0, total_r - 1)
+    rc_Rm2 = round_constant(rc0, total_r - 2)
 
     k_hi_Rm1 = hi_Rm1 & mask_from_nibs(s1_r1, s1_nib_bits)
     k_lo_Rm1 = lo_Rm1 & mask_from_nibs(s2_r2, s2_nib_bits)
@@ -189,7 +190,7 @@ def v_partial_dec_rout2(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, 
     return bits_to_seq_bytes(bits)
 
 
-def v_partial_dec_rout3(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, rc0=1, perturb=False):
+def v_partial_dec_rout3(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, rc0=RC128, perturb=False):
     s1_r1 = out_info["s1_nibs_Rm1"]
     s2_r2 = out_info["s2_nibs_Rm2"]
     s1_r2 = out_info["s1_nibs_Rm2"]
@@ -198,9 +199,9 @@ def v_partial_dec_rout3(LR, RR, y, variant, out_info, subkeys, total_r, b1, b2, 
     lo_Rm1, hi_Rm1 = subkeys[total_r - 1]
     lo_Rm2, hi_Rm2 = subkeys[total_r - 2]
     lo_Rm3, hi_Rm3 = subkeys[total_r - 3]
-    rc_Rm1 = rotl64(rc0, total_r - 1)
-    rc_Rm2 = rotl64(rc0, total_r - 2)
-    rc_Rm3 = rotl64(rc0, total_r - 3)
+    rc_Rm1 = round_constant(rc0, total_r - 1)
+    rc_Rm2 = round_constant(rc0, total_r - 2)
+    rc_Rm3 = round_constant(rc0, total_r - 3)
 
     m_hi1 = mask_from_nibs(s1_r1, s1_nib_bits)
     if variant == "128-128":
@@ -280,7 +281,7 @@ def main():
             sk = gen_random_subkeys(rng, variant, 8, H_fn)
             L0_b = U64(rng.getrandbits(64))
             R0_b = U64(rng.getrandbits(64))
-            rc0 = 1
+            rc0 = RC128 if variant == "128-128" else RC256
             hi0_g = sk[0][1] & m_hi0
 
             L0 = L0_b ^ dx_arr
@@ -306,7 +307,7 @@ def main():
             base_L, base_T = {}, {}
             for r in (1, 2, 3):
                 Lr0 = int(st[r + 1][0][0])
-                Tr0 = (Lr0 ^ sk[r + 1][1] ^ rotl64(rc0, r + 1)) & MASK64
+                Tr0 = (Lr0 ^ sk[r + 1][1] ^ round_constant(rc0, r + 1)) & MASK64
                 base_L[r] = Lr0 & mask_from_nibs(s1_map[r], s1_nib_bits)
                 base_T[r] = Tr0 & mask_from_nibs(s2_map[r], s2_nib_bits)
             off_seq = eval_5r_offline_vec(dx_arr, y, s1_map, s2_map, base_L, base_T, b1, b2, order)
@@ -349,7 +350,8 @@ def main():
             sk = gen_random_subkeys(rng, variant, 9, H_fn)
             L0_b = rng.getrandbits(64)
             R0_b = rng.getrandbits(64)
-            rc0, rc1 = 1, rotl64(1, 1)
+            rc0 = RC128 if variant == "128-128" else RC256
+            rc1 = round_constant(rc0, 1)
             L1_0, _ = round_enc(L0_b, R0_b, sk[0][0], sk[0][1], rc0, b1, b2, order)
             T1_0 = (L1_0 ^ sk[1][1] ^ rc1) & MASK64
             k_L1 = L1_0 & m_r1_s1
@@ -381,7 +383,7 @@ def main():
             base_L, base_T = {}, {}
             for r in (1, 2, 3):
                 Lr0 = int(st[r + 2][0][0])
-                Tr0 = (Lr0 ^ sk[r + 2][1] ^ rotl64(rc0, r + 2)) & MASK64
+                Tr0 = (Lr0 ^ sk[r + 2][1] ^ round_constant(rc0, r + 2)) & MASK64
                 base_L[r] = Lr0 & mask_from_nibs(s1_m2[r], s1_nib_bits)
                 base_T[r] = Tr0 & mask_from_nibs(s2_m2[r], s2_nib_bits)
             off_seq = eval_5r_offline_vec(dx_arr2, y2, s1_m2, s2_m2, base_L, base_T, b1, b2, order)
@@ -412,7 +414,7 @@ def main():
                 sk = gen_random_subkeys(rng, variant, 9, H_fn)
                 L0_b = U64(rng.getrandbits(64))
                 R0_b = U64(rng.getrandbits(64))
-                rc0 = 1
+                rc0 = RC128 if variant == "128-128" else RC256
                 hi0_g = sk[0][1] & m_hi0_3
 
                 L0 = L0_b ^ dx_arr3
@@ -425,7 +427,7 @@ def main():
                 base_L, base_T = {}, {}
                 for r in (1, 2, 3):
                     Lr0 = int(st[r + 1][0][0])
-                    Tr0 = (Lr0 ^ sk[r + 1][1] ^ rotl64(rc0, r + 1)) & MASK64
+                    Tr0 = (Lr0 ^ sk[r + 1][1] ^ round_constant(rc0, r + 1)) & MASK64
                     base_L[r] = Lr0 & mask_from_nibs(s1_m3[r], s1_nib_bits)
                     base_T[r] = Tr0 & mask_from_nibs(s2_m3[r], s2_nib_bits)
                 off_seq = eval_5r_offline_vec(dx_arr3, y3, s1_m3, s2_m3, base_L, base_T, b1, b2, order)

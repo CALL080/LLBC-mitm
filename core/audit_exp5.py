@@ -12,6 +12,7 @@ Independent Zero-Import Audit of Explorer 5's Low-Data KP-MITM & Parity-MITM Att
 import math
 import random
 import numpy as np
+from llbc_core import RC128, RC256, round_constant
 from referee_llbc import (
     S1, S2, M64, rol64, mat_A, mat_B, enc_round, dec_round,
     ks_128, enc_128, dec_128, enc_pairs, dec_pairs,
@@ -225,11 +226,11 @@ def audit_128_case(label, order, R, m, bits, N=2000):
     mask = sum(1 << b for b in bits)
     for _ in range(N):
         k0, k1 = rng.getrandbits(64), rng.getrandbits(64)
-        KT = ks_128(k0, k1, R, 1)
+        KT = ks_128(k0, k1, R, RC128)
         P0 = (rng.getrandbits(64), rng.getrandbits(64))
         P1 = (rng.getrandbits(64), rng.getrandbits(64))
-        C0 = enc_128(P0[0], P0[1], KT, R, 3, 19, order, 1)
-        C1 = enc_128(P1[0], P1[1], KT, R, 3, 19, order, 1)
+        C0 = enc_128(P0[0], P0[1], KT, R, 3, 19, order, RC128)
+        C1 = enc_128(P1[0], P1[1], KT, R, 3, 19, order, RC128)
 
         def rand_nz(basis):
             while True:
@@ -239,24 +240,24 @@ def audit_128_case(label, order, R, m, bits, N=2000):
                 if v: return v
         df_v = rand_nz(null_f)
         db_v = rand_nz(null_b)
-        Kf = ks_128(k0 ^ (df_v & M64), k1 ^ ((df_v >> 64) & M64), R, 1)
-        Kb = ks_128(k0 ^ (db_v & M64), k1 ^ ((db_v >> 64) & M64), R, 1)
+        Kf = ks_128(k0 ^ (df_v & M64), k1 ^ ((df_v >> 64) & M64), R, RC128)
+        Kb = ks_128(k0 ^ (db_v & M64), k1 ^ ((db_v >> 64) & M64), R, RC128)
 
-        fL0, _ = enc_128(P0[0], P0[1], Kf, m, 3, 19, order, 1)
-        fL1, _ = enc_128(P1[0], P1[1], Kf, m, 3, 19, order, 1)
+        fL0, _ = enc_128(P0[0], P0[1], Kf, m, 3, 19, order, RC128)
+        fL1, _ = enc_128(P1[0], P1[1], Kf, m, 3, 19, order, RC128)
         # Decrypt from R down to m
         def dec_to_m(L, R_s, K):
             for t in range(R - 1, m - 1, -1):
-                L, R_s = dec_round(L, R_s, K[t], K[t + 1], rol64(1, t), 3, 19, order)
+                L, R_s = dec_round(L, R_s, K[t], K[t + 1], round_constant(RC128, t), 3, 19, order)
             return L
         bL0 = dec_to_m(C0[0], C0[1], Kb)
         bL1 = dec_to_m(C1[0], C1[1], Kb)
         if ((fL0 ^ fL1) & mask) != ((bL0 ^ bL1) & mask):
             inv_fail += 1
 
-        Kc = ks_128(k0 ^ (inv_f_vec & M64), k1 ^ ((inv_f_vec >> 64) & M64), R, 1)
-        cL0, _ = enc_128(P0[0], P0[1], Kc, m, 3, 19, order, 1)
-        cL1, _ = enc_128(P1[0], P1[1], Kc, m, 3, 19, order, 1)
+        Kc = ks_128(k0 ^ (inv_f_vec & M64), k1 ^ ((inv_f_vec >> 64) & M64), R, RC128)
+        cL0, _ = enc_128(P0[0], P0[1], Kc, m, 3, 19, order, RC128)
+        cL1, _ = enc_128(P1[0], P1[1], Kc, m, 3, 19, order, RC128)
         if ((cL0 ^ cL1) & mask) != ((bL0 ^ bL1) & mask):
             ctrl_fail += 1
 
@@ -284,16 +285,16 @@ def audit_256_parity_code(N=2000):
         K_true = [rng.getrandbits(64) for _ in range(9)]
         P0 = (rng.getrandbits(64), rng.getrandbits(64))
         P1 = (rng.getrandbits(64), rng.getrandbits(64))
-        C0 = enc_128(P0[0], P0[1], K_true, 8, 5, 19, "code", 1)
-        C1 = enc_128(P1[0], P1[1], K_true, 8, 5, 19, "code", 1)
+        C0 = enc_128(P0[0], P0[1], K_true, 8, 5, 19, "code", RC128)
+        C1 = enc_128(P1[0], P1[1], K_true, 8, 5, 19, "code", RC128)
 
         K_fwd = K_true[:3] + [rng.getrandbits(64) for _ in range(6)]
         K_bwd = [rng.getrandbits(64) for _ in range(6)] + K_true[6:]
-        fL0, _ = enc_128(P0[0], P0[1], K_fwd, 3, 5, 19, "code", 1)
-        fL1, _ = enc_128(P1[0], P1[1], K_fwd, 3, 5, 19, "code", 1)
+        fL0, _ = enc_128(P0[0], P0[1], K_fwd, 3, 5, 19, "code", RC128)
+        fL1, _ = enc_128(P1[0], P1[1], K_fwd, 3, 5, 19, "code", RC128)
         def dec8to3(L, R_s, K):
             for t in range(7, 2, -1):
-                L, R_s = dec_round(L, R_s, K[t], K[t + 1], rol64(1, t), 5, 19, "code")
+                L, R_s = dec_round(L, R_s, K[t], K[t + 1], round_constant(RC256, t), 5, 19, "code")
             return L
         bL0 = dec8to3(C0[0], C0[1], K_bwd)
         bL1 = dec8to3(C1[0], C1[1], K_bwd)
@@ -301,8 +302,8 @@ def audit_256_parity_code(N=2000):
             inv_shared += 1
         K_ctrl = K_fwd[:]
         K_ctrl[1] ^= 1
-        cL0, _ = enc_128(P0[0], P0[1], K_ctrl, 3, 5, 19, "code", 1)
-        cL1, _ = enc_128(P1[0], P1[1], K_ctrl, 3, 5, 19, "code", 1)
+        cL0, _ = enc_128(P0[0], P0[1], K_ctrl, 3, 5, 19, "code", RC128)
+        cL1, _ = enc_128(P1[0], P1[1], K_ctrl, 3, 5, 19, "code", RC128)
         if ((cL0 ^ cL1).bit_count() & 1) != ((bL0 ^ bL1).bit_count() & 1):
             ctrl_shared += 1
     c_t1 = vaziri_complexity(256, 192, 192, 128, 1, t_verify=1)

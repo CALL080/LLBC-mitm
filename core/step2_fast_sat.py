@@ -146,7 +146,7 @@ class SATDiffModel:
                     ml[(i - 48) % 64],
                     mr[i],
                     mr[(i - 24) % 64],
-                    mr[(i - 43) % 64],
+                    mr[(i - 29) % 64],
                     mr[(i - 48) % 64],
                 ]
                 self.add_xor_zero(terms)
@@ -188,7 +188,7 @@ class SATDiffModel:
 
     def solve_bound(self, bound, timeout=5.0):
         cnf = CardEnc.atmost(lits=self.weight_lits, bound=bound, top_id=self.vpool, encoding=EncType.seqcounter)
-        with Solver(name="cadical195", bootstrap_with=self.clauses + cnf.clauses) as s:
+        with Solver(name="glucose4", bootstrap_with=self.clauses + cnf.clauses) as s:
             timer = threading.Timer(timeout, s.interrupt)
             timer.start()
             try:
@@ -305,3 +305,4 @@ if __name__ == "__main__":
     with open("sat_trails_pinned_256.json", "w") as f:
         json.dump(results, f, indent=2)
     print("Saved sat_trails_pinned_256.json", flush=True)
+

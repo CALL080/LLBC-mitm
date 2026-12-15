@@ -127,7 +127,7 @@ class FlexibleSATDiffModel:
                     ml[(i - 48) % 64],
                     mr[i],
                     mr[(i - 24) % 64],
-                    mr[(i - 43) % 64],
+                    mr[(i - 29) % 64],
                     mr[(i - 48) % 64],
                 ]
                 self.add_xor_zero(terms)
@@ -180,7 +180,7 @@ class FlexibleSATDiffModel:
         elif len(cur) == 2:
             self.add_eq(*cur)
 
-    def solve(self, bound, max_kout_nibs=None, timeout=15.0, solver_name="cadical195"):
+    def solve(self, bound, max_kout_nibs=None, timeout=15.0, solver_name="glucose4"):
         extra = []
         top = self.vpool
         cnf_w = CardEnc.atmost(lits=self.weight_lits, bound=bound, top_id=top, encoding=EncType.seqcounter)
@@ -319,3 +319,4 @@ if __name__ == "__main__":
     with open(os.path.join(OUT_DIR, "sat_search_256_results.json"), "w") as f:
         json.dump(report, f, indent=2)
     print("\nSaved sat_search_256_results.json", flush=True)
+

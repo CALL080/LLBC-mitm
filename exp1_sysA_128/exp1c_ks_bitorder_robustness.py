@@ -28,6 +28,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256, round_constant
 from referee_llbc import (
     S1, S2, M64, M16, rol64, rol16, sbox64, mat_A, mat_B, enc_round, dec_round,
     enc_128, dec_128, build_linear_mat64, gf2_rank, gf2_nullspace
@@ -96,10 +97,10 @@ def build_ks_variant(G_fn, max_idx=12):
     for k in range(1, max_idx + 1):
         Mks_inv_pow[k] = (Mks_inv @ Mks_inv_pow[k - 1]) % 2
 
-    def ks_run(k0, k1, rounds, rc0=1):
+    def ks_run(k0, k1, rounds, rc0=RC128):
         K = [k0 & M64, k1 & M64]
         for j in range(rounds - 1):
-            rc_j = rol64(rc0, j) if rc0 else 0
+            rc_j = round_constant(rc0, j) if rc0 else 0
             K.append((G_fn(G_fn(K[j + 1])) ^ K[j] ^ rc_j) & M64)
         return K
 
@@ -218,11 +219,11 @@ def test_7r_vaziri(ks_obj, order, live_trials=500):
         mask = sum(1 << b for b in bits)
         for _ in range(live_trials):
             k0, k1 = rng.getrandbits(64), rng.getrandbits(64)
-            KT = ks_run(k0, k1, 7, 1)
+            KT = ks_run(k0, k1, 7, RC128)
             P0 = (rng.getrandbits(64), rng.getrandbits(64))
             P1 = (rng.getrandbits(64), rng.getrandbits(64))
-            C0 = enc_128(P0[0], P0[1], KT, 7, 3, 19, order, 1)
-            C1 = enc_128(P1[0], P1[1], KT, 7, 3, 19, order, 1)
+            C0 = enc_128(P0[0], P0[1], KT, 7, 3, 19, order, RC128)
+            C1 = enc_128(P1[0], P1[1], KT, 7, 3, 19, order, RC128)
             def rnz(basis):
                 while True:
                     v = 0
@@ -230,20 +231,20 @@ def test_7r_vaziri(ks_obj, order, live_trials=500):
                         if rng.getrandbits(1): v ^= bb
                     if v: return v
             df_v, db_v = rnz(null_f), rnz(null_b)
-            Kf = ks_run(k0 ^ (df_v & M64), k1 ^ ((df_v >> 64) & M64), 7, 1)
-            Kb = ks_run(k0 ^ (db_v & M64), k1 ^ ((db_v >> 64) & M64), 7, 1)
-            fL0, _ = enc_128(P0[0], P0[1], Kf, 3, 3, 19, order, 1)
-            fL1, _ = enc_128(P1[0], P1[1], Kf, 3, 3, 19, order, 1)
+            Kf = ks_run(k0 ^ (df_v & M64), k1 ^ ((df_v >> 64) & M64), 7, RC128)
+            Kb = ks_run(k0 ^ (db_v & M64), k1 ^ ((db_v >> 64) & M64), 7, RC128)
+            fL0, _ = enc_128(P0[0], P0[1], Kf, 3, 3, 19, order, RC128)
+            fL1, _ = enc_128(P1[0], P1[1], Kf, 3, 3, 19, order, RC128)
             def dec_to_3(L, Rs, K):
                 for t in range(6, 2, -1):
-                    L, Rs = dec_round(L, Rs, K[t], K[t + 1], rol64(1, t), 3, 19, order)
+                    L, Rs = dec_round(L, Rs, K[t], K[t + 1], round_constant(RC128, t), 3, 19, order)
                 return L
             bL0 = dec_to_3(C0[0], C0[1], Kb)
             bL1 = dec_to_3(C1[0], C1[1], Kb)
             if ((fL0 ^ fL1) & mask) != ((bL0 ^ bL1) & mask):
                 inv_fail += 1
             # Null control with random wrong key
-            Kw = ks_run(rng.getrandbits(64), rng.getrandbits(64), 7, 1)
+            Kw = ks_run(rng.getrandbits(64), rng.getrandbits(64), 7, RC128)
             wL0 = dec_to_3(C0[0], C0[1], Kw)
             wL1 = dec_to_3(C1[0], C1[1], Kw)
             if ((fL0 ^ fL1) & mask) == ((wL0 ^ wL1) & mask):
@@ -385,35 +386,35 @@ def test_9r_2ris01_cp(ks_obj, order, live_trials=500):
                 return vec128_to_k01(v)
             kB, kR, kBa, kRa = mk(V_B, cB), mk(V_R, cR), mk(V_B, cBa), mk(V_R, cRa)
             kT = (kG[0]^kB[0]^kR[0], kG[1]^kB[1]^kR[1])
-            KT, KG = ks_run(*kT, 9, 1), ks_run(*kG, 9, 1)
+            KT, KG = ks_run(*kT, 9, RC128), ks_run(*kG, 9, RC128)
             KB, KR, KBa, KRa = ks_run(*kB, 9, 0), ks_run(*kR, 9, 0), ks_run(*kBa, 9, 0), ks_run(*kRa, 9, 0)
-            c1, c2 = KG[1] ^ rol64(1, 0), KG[0]
+            c1, c2 = KG[1] ^ round_constant(RC128, 0), KG[0]
             def make_is(KBs, KRs):
                 g_R = sbox64(rol64(c2 ^ KRs[2], b1), S1) & mask_jR
                 Mf_g = apply_M(g_R, order, "fwd")
                 h2_R = sbox64(rol64(c1 ^ KRs[1] ^ Mf_g, b2), S2) & mask_n2
-                L0 = (c1 ^ KG[1] ^ Mf_g ^ rol64(1, 0)) & M64
+                L0 = (c1 ^ KG[1] ^ Mf_g ^ round_constant(RC128, 0)) & M64
                 R0 = (c2 ^ KG[0] ^ KRs[0] ^ KRs[2] ^ apply_M(sbox64(rol64(L0, b1), S1), order, "fwd") ^ apply_M(h2_R, order, "bwd")) & M64
                 h1_B = sbox64(rol64(c1 ^ KBs[1], b2), S2) & mask_not_n2
                 L1_B = c2 ^ KBs[0] ^ apply_M(h1_B, order, "bwd")
                 f1_B = sbox64(rol64(L1_B, b1), S1) & mask_not_jR
-                T1 = (L1_B ^ KG[2] ^ KBs[2] ^ rol64(1, 1)) & M64
+                T1 = (L1_B ^ KG[2] ^ KBs[2] ^ round_constant(RC128, 1)) & M64
                 L2 = (c1 ^ KG[1] ^ apply_M(f1_B, order, "fwd") ^ apply_M(sbox64(rol64(T1, b2), S2), order, "bwd")) & M64
                 return (L0, R0), (L2, T1)
             (L0, R0), (L2, R2) = make_is(KB, KR)
-            tL, tR = enc_round(L0, R0, KT[0], KT[1], rol64(1, 0), b1, b2, order)
-            tL, tR = enc_round(tL, tR, KT[1], KT[2], rol64(1, 1), b1, b2, order)
+            tL, tR = enc_round(L0, R0, KT[0], KT[1], round_constant(RC128, 0), b1, b2, order)
+            tL, tR = enc_round(tL, tR, KT[1], KT[2], round_constant(RC128, 1), b1, b2, order)
             if (tL, tR) != (L2, R2): is_fail += 1
-            L9, R9 = enc_128(L0, R0, KT, 9, b1, b2, order, 1)
+            L9, R9 = enc_128(L0, R0, KT, 9, b1, b2, order, RC128)
             def fv(KBs, KRs):
                 L, R = L2, R2
                 for t in range(2, 5):
-                    L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
-                return tuple((((L ^ rol64(1, 5)) & M64) >> y) & 1 for y in ys)
+                    L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
+                return tuple((((L ^ round_constant(RC128, 5)) & M64) >> y) & 1 for y in ys)
             def bv(KRs, KBs):
                 L, R = L9, R9
                 for t in range(8, 5, -1):
-                    L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
+                    L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
                 return tuple((((R ^ KG[6] ^ KBs[6] ^ KRs[6]) & M64) >> y) & 1 for y in ys)
             F0 = fv(KB, zero_s)
             if not (F0 == fv(KB, KR) == fv(KB, KRa)): fwd_fail += 1
@@ -421,10 +422,10 @@ def test_9r_2ris01_cp(ks_obj, order, live_trials=500):
             if not (B0 == bv(KR, KB) == bv(KR, KBa)): bwd_fail += 1
             if F0 == B0: true_ok += 1
             (L0w, R0w), _ = make_is(zero_s, KRa)
-            L9w, R9w = enc_128(L0w, R0w, KT, 9, b1, b2, order, 1)
+            L9w, R9w = enc_128(L0w, R0w, KT, 9, b1, b2, order, RC128)
             Lw, Rw = L9w, R9w
             for t in range(8, 5, -1):
-                Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], rol64(1, t), b1, b2, order)
+                Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], round_constant(RC128, t), b1, b2, order)
             if F0 == tuple((((Rw ^ KG[6] ^ KRa[6]) & M64) >> y) & 1 for y in ys): null_ok += 1
         live = {"trials": live_trials, "is_fail": is_fail, "fwd_fail": fwd_fail, "bwd_fail": bwd_fail, "true_ok": true_ok, "null_ok": null_ok}
 

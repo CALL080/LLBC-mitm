@@ -115,7 +115,7 @@ def build_cnf(rounds, order, zero_round_idx=0, sym_break_nibble0=True, fixed_del
             terms = [
                 dL[t+1][i], dR[t][i],
                 ml[(i-29)%64], ml[(i-43)%64], ml[(i-48)%64],
-                mr[i], mr[(i-24)%64], mr[(i-43)%64], mr[(i-48)%64],
+                mr[i], mr[(i-24)%64], mr[(i - 29)%64], mr[(i-48)%64],
             ]
             add_xor_zero(terms)
 

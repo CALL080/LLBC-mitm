@@ -1,2 +1,2 @@
-numpy>=1.24.0
-python-sat>=0.1.8
+numpy>=1.24,<3.0
+python-sat>=1.8.dev13

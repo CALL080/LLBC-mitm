@@ -6,7 +6,7 @@ Written strictly from scratch from the proposal paper specification:
   - S2 = [E,C,8,4,B,D,1,5,F,3,A,2,9,7,0,6]
   - MixWord(ML, MR):
       A(x) = (x <<< (2*b1+b2)) ^ (x <<< (b1+2*b2)) ^ (x <<< (2*b1+2*b2))
-      B(x) = x ^ (x <<< (b1+b2)) ^ (x <<< (b1+2*b2)) ^ (x <<< (2*b1+2*b2))
+      B(x) = x ^ (x <<< (b1+b2)) ^ (x <<< (2*b1 + b2)) ^ (x <<< (2*b1+2*b2))
       MixWord(ML, MR) = A(ML) ^ B(MR)
   - Round t:
       T_t = L_t ^ hi_t ^ RC_t
@@ -32,6 +32,7 @@ M64 = (1 << 64) - 1
 M16 = (1 << 16) - 1
 
 
+from llbc_core import RC128, RC256, round_constant
 def rol64(x: int, r: int) -> int:
     r &= 63
     return ((x << r) | (x >> (64 - r))) & M64
@@ -54,7 +55,7 @@ def mat_A(x: int, b1: int, b2: int) -> int:
 
 
 def mat_B(x: int, b1: int, b2: int) -> int:
-    return (x ^ rol64(x, b1 + b2) ^ rol64(x, b1 + 2 * b2) ^ rol64(x, 2 * b1 + 2 * b2)) & M64
+    return (x ^ rol64(x, b1 + b2) ^ rol64(x, 2*b1 + b2) ^ rol64(x, 2 * b1 + 2 * b2)) & M64
 
 
 def mixword(ml: int, mr: int, b1: int, b2: int) -> int:
@@ -102,36 +103,36 @@ def G128(k: int) -> int:
     return (nw1 << 48) | (nw2 << 32) | (nw3 << 16) | nw4
 
 
-def ks_128(k0: int, k1: int, rounds: int, rc0: int = 1):
+def ks_128(k0: int, k1: int, rounds: int, rc0: int = RC128):
     """Returns list K[0..rounds] where round t uses lo_t=K[t], hi_t=K[t+1]."""
     K = [k0 & M64, k1 & M64]
     for j in range(rounds - 1):
-        rc_j = rol64(rc0, j) if rc0 else 0
+        rc_j = round_constant(rc0, j) if rc0 else 0
         K.append((G128(G128(K[j + 1])) ^ K[j] ^ rc_j) & M64)
     return K
 
 
-def enc_128(L: int, R: int, K, rounds: int, b1: int, b2: int, order: str, rc0: int = 1):
+def enc_128(L: int, R: int, K, rounds: int, b1: int, b2: int, order: str, rc0: int = RC128):
     for t in range(rounds):
-        L, R = enc_round(L, R, K[t], K[t + 1], rol64(rc0, t), b1, b2, order)
+        L, R = enc_round(L, R, K[t], K[t + 1], round_constant(rc0, t), b1, b2, order)
     return L, R
 
 
-def dec_128(L: int, R: int, K, rounds: int, b1: int, b2: int, order: str, rc0: int = 1):
+def dec_128(L: int, R: int, K, rounds: int, b1: int, b2: int, order: str, rc0: int = RC128):
     for t in range(rounds - 1, -1, -1):
-        L, R = dec_round(L, R, K[t], K[t + 1], rol64(rc0, t), b1, b2, order)
+        L, R = dec_round(L, R, K[t], K[t + 1], round_constant(rc0, t), b1, b2, order)
     return L, R
 
 
-def enc_pairs(L: int, R: int, lo_list, hi_list, rounds: int, b1: int, b2: int, order: str, rc0: int = 1):
+def enc_pairs(L: int, R: int, lo_list, hi_list, rounds: int, b1: int, b2: int, order: str, rc0: int = RC128):
     for t in range(rounds):
-        L, R = enc_round(L, R, lo_list[t], hi_list[t], rol64(rc0, t), b1, b2, order)
+        L, R = enc_round(L, R, lo_list[t], hi_list[t], round_constant(rc0, t), b1, b2, order)
     return L, R
 
 
-def dec_pairs(L: int, R: int, lo_list, hi_list, rounds: int, b1: int, b2: int, order: str, rc0: int = 1):
+def dec_pairs(L: int, R: int, lo_list, hi_list, rounds: int, b1: int, b2: int, order: str, rc0: int = RC128):
     for t in range(rounds - 1, -1, -1):
-        L, R = dec_round(L, R, lo_list[t], hi_list[t], rol64(rc0, t), b1, b2, order)
+        L, R = dec_round(L, R, lo_list[t], hi_list[t], round_constant(rc0, t), b1, b2, order)
     return L, R
 
 

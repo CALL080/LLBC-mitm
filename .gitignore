@@ -14,3 +14,7 @@ cleanroom_audit/*.json
 Thumbs.db
 *.log
 *.tmp
+
+results/logs/
+results/*.txt
+.venv/

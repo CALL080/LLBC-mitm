@@ -88,7 +88,7 @@ S2_IN_MASKS = get_sbox_total_in_mask(S2)
 
 def build_mixword_bit_deps(b1, b2):
     a_shifts = [(2 * b1 + b2) % 64, (b1 + 2 * b2) % 64, (2 * b1 + 2 * b2) % 64]
-    b_shifts = [0, (b1 + b2) % 64, (b1 + 2 * b2) % 64, (2 * b1 + 2 * b2) % 64]
+    b_shifts = [0, (b1 + b2) % 64, (2*b1 + b2) % 64, (2 * b1 + 2 * b2) % 64]
     ml_bits = [[(y - s) % 64 for s in a_shifts] for y in range(64)]
     mr_bits = [[(y - s) % 64 for s in b_shifts] for y in range(64)]
     return ml_bits, mr_bits
@@ -171,7 +171,7 @@ def exact_bit_diffusion(rot_schedule, order="fig", max_rounds=7):
 
 def mixword_ranks(b1, b2):
     MA = build_mat64(lambda x: rotl64(x, 2 * b1 + b2) ^ rotl64(x, b1 + 2 * b2) ^ rotl64(x, 2 * b1 + 2 * b2))
-    MB = build_mat64(lambda x: x ^ rotl64(x, b1 + b2) ^ rotl64(x, b1 + 2 * b2) ^ rotl64(x, 2 * b1 + 2 * b2))
+    MB = build_mat64(lambda x: x ^ rotl64(x, b1 + b2) ^ rotl64(x, 2*b1 + b2) ^ rotl64(x, 2 * b1 + 2 * b2))
     return gf2_rank(MA), gf2_rank(MB), gf2_rank((MA ^ MB) % 2)
 
 
@@ -317,8 +317,10 @@ def analyze_H128(outer_rot128=7):
     cross_H2 = [gf2_rank(MH2[np.ix_(hi, lo)]), gf2_rank(MH2[np.ix_(lo, hi)])]
 
     MRot4 = build_mat128(lambda x: rotl128(x, 124))
-    comm = (mat_mul_gf2(MH, MRot4) ^ mat_mul_gf2(MRot4, MH)) % 2
-    rot4_ker_H = 128 - gf2_rank(comm)
+    comm_H = (mat_mul_gf2(MH, MRot4) ^ mat_mul_gf2(MRot4, MH)) % 2
+    rot4_ker_H = 128 - gf2_rank(comm_H)
+    comm_H2 = (mat_mul_gf2(MH2, MRot4) ^ mat_mul_gf2(MRot4, MH2)) % 2
+    rot4_ker_H2 = 128 - gf2_rank(comm_H2)
 
     MKS256 = np.zeros((256, 256), dtype=np.uint8)
     MKS256[:128, 128:] = np.eye(128, dtype=np.uint8)
@@ -363,7 +365,8 @@ def analyze_H128(outer_rot128=7):
         "rank_H2": rank_H2,
         "cross_64b_H_ranks": cross_H,
         "cross_64b_H2_ranks": cross_H2,
-        "rot4_commutator_ker_dim": rot4_ker_H,
+        "rot4_commutator_ker_dim_H": rot4_ker_H,
+        "rot4_commutator_ker_dim_H2": rot4_ker_H2,
         "nullities_1_to_25_H1": null_H1,
         "period_H1": period_H1 if period_H1 is not None else ">200",
         "nullities_1_to_25_H2": null_H2,
@@ -704,6 +707,8 @@ if __name__ == "__main__":
         ("Orig LLBC-128-256 (5,19)", [(5, 19)]),
         ("Repaired Const (7,45)", [(7, 45)]),
         ("Repaired Const (5,15)", [(5, 15)]),
+        ("Primary Recommended (7,20)", [(7, 20)]),
+        ("Secondary Recommended (17,56)", [(17, 56)]),
         ("Repaired Const (3,14)", [(3, 14)]),
         ("Repaired Const (13,30)", [(13, 30)]),
         ("Repaired Alt (7,45)/(5,15)", [(7, 45), (5, 15)]),
@@ -736,7 +741,7 @@ if __name__ == "__main__":
     report["diffusion_theoretical_bound"] = (
         "In LLBC's 2-branch Feistel with 3-tap A and 4-tap B and 4-bit S-boxes, R_3 = L_2 depends on at most "
         "7*4 = 28 bits of R_0 (plus <=64 bits of L_0) => <= 92/128 input bits at r=3. Hence R_f = 4 is the exact "
-        "theoretical minimum without increasing MixWord tap count; (7,45) achieves 87/128 at 3R and R_f = 4 in all 4 directions."
+        "theoretical minimum without increasing MixWord tap count; see measured diffusion for each pair."
     )
 
     print("\n=== PART 2: KEY-SCHEDULE REPAIR ANALYSIS (Zero-GE Wire-Reordered G' & Explicit 128-bit H') ===")
@@ -758,7 +763,7 @@ if __name__ == "__main__":
 
     h128_res = analyze_H128(outer_rot128=7)
     print(f"  H'_wire128_s7 (explicit 8x16b + rotl128(_,7), 64 XOR2, 0.5/bit)    | rk={h128_res['rank_H']} | "
-          f"cross64(H^2)={h128_res['cross_64b_H2_ranks']} | rot4_ker={h128_res['rot4_commutator_ker_dim']:2d} | "
+          f"cross64(H'^2)={h128_res['cross_64b_H2_ranks']} | rot4_ker(H'^2)={h128_res['rot4_commutator_ker_dim_H2']:2d} | "
           f"per(H1)={h128_res['period_H1']} | null(H1)={h128_res['nullities_1_to_25_H1']} | null(H2)={h128_res['nullities_1_to_25_H2']}")
     report["ks_256_H_prime"] = h128_res
 
@@ -771,7 +776,11 @@ if __name__ == "__main__":
         ("Original LLBC-128-128 [(3,19) + G_orig]", P_orig, [(3, 19)]),
         ("KS-Only Repair [(3,19) + G_wire64_s7]", P_wire7, [(3, 19)]),
         ("Diff-Only Repair [(7,45) + G_orig]", P_orig, [(7, 45)]),
-        ("Full Repair (Recommended) [(7,45) + G_wire64_s7]", P_wire7, [(7, 45)]),
+        ("Full Repair (Primary Recommended) [(7,20) + G_wire64_s7]", P_wire7, [(7, 20)]),
+        ("Full Repair (Secondary Recommended) [(17,56) + G_wire64_s7]", P_wire7, [(17, 56)]),
+        ("Diff-Only Repair [(7,20) + G_orig]", P_orig, [(7, 20)]),
+        ("Full Repair (Previous) [(3,14) + G_wire64_s7]", P_wire7, [(3, 14)]),
+        ("Full Repair (Control) [(7,45) + G_wire64_s7]", P_wire7, [(7, 45)]),
         ("Full Repair (Alt-Bot) [(7,45) + G_wire64_bot_s7]", P_wirebot7, [(7, 45)]),
         ("Full Repair (Alt-Rot) [Alt (7,45)/(13,30) + G_wire64_s7]", P_wire7, [(7, 45), (13, 30)]),
     ]
@@ -794,12 +803,12 @@ if __name__ == "__main__":
         "baseline_delay_ns": 2.79,
         "baseline_energy_pJ": 51.2574,
         "baseline_throughput_Gbps": 45.879,
-        "recommended_repair": "(b1,b2) = (7,45) + G_wire64_s7 = rotl64(G_swap(3,1), 7) [+ explicit H'_wire128_s7 for LLBC-128-256]",
+        "recommended_repair": "(b1,b2) = (7,20) + G_wire64_s7 = rotl64(G_swap(3,1), 7) [+ explicit H'_wire128_s7 for LLBC-128-256]",
         "delta_XOR2": 0,
         "delta_Sbox": 0,
         "delta_GE": 0,
         "delta_depth": 0,
-        "delta_delay_ns": 0.0,
+        "delta_delay_ns": None,
     }
     report["runtime_sec"] = round(time.time() - t0, 2)
 

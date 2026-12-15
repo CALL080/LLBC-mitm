@@ -127,9 +127,10 @@ if __name__ == "__main__":
     atk10_code = all_dmitm["code"]["10"]
 
     s11_fig, _, _ = reconstruct_and_verify_core(atk11_fig, "fig")
+    s10_fig, _, _ = reconstruct_and_verify_core(atk10_fig, "fig")
     s10_code, _, _ = reconstruct_and_verify_core(atk10_code, "code")
 
-    print("=== 1. Exact Full-Round / S-box Complexity Audit (10R & 11R Verified Attacks) ===", flush=True)
+    print("=== 1. Exact Full-Round / S-box Complexity Audit (10R & 11R candidate costs only) ===", flush=True)
     c11_fig = compute_exact_complexity(11, atk11_fig["p"], atk11_fig["n5"], atk11_fig["n19"], r_out=2, r_in_pp=True)
     c10_fig = compute_exact_complexity(10, atk10_fig["p"], atk10_fig["n5"], atk10_fig["n19"], r_out=2, r_in_pp=True)
     c10_code = compute_exact_complexity(10, atk10_code["p"], atk10_code["n5"], atk10_code["n19"], r_out=2, r_in_pp=True)
@@ -139,12 +140,14 @@ if __name__ == "__main__":
     print("\n=== 2. Exact GF(2) Rank Audit of (hi_0, k_out) across all 4 Linear H Completions ===", flush=True)
     ranks_11_fig = check_kout_hi0_rank(11, s11_fig[-1][0])
     ranks_10_code = check_kout_hi0_rank(10, s10_code[-1][0])
-    print("  11R fig  (192 eqs):", ranks_11_fig)
-    print("  10R code (184 eqs):", ranks_10_code)
+    print("  11R fig :", ranks_11_fig)
+    print("  10R code:", ranks_10_code)
 
-    print("\n=== 3. Exhaustive 12R LLBC-128-256 (fig) Feasibility Audit ===", flush=True)
-    # 3a) 1_PP + 9 + 2: best 9R fig core has p = 78 + 78 = 156 (delta=0x6)
-    c12_192 = compute_exact_complexity(12, 156, 7, 9, r_out=2, r_in_pp=True)
+    print("\n=== 3. Selected 12R LLBC-128-256 (fig) Feasibility Audit ===", flush=True)
+    # Replay the four-round branch on both sides. Not a lower bound.
+    p9=2*sum(atk11_fig['weights'][:4])
+    _,nf,ns=s5.exact_kout_bits(s11_fig[0][1],2)
+    c12_192 = compute_exact_complexity(12, p9, nf, ns, r_out=2, r_in_pp=True)
     # 3b) 2 + 8 + 2: exact active nibbles at input side dR_in of 8R fig core
     dL_in, dR_in = s11_fig[0]
     k_in_2r, in_n5, in_n19 = s5.exact_kout_bits(dR_in, 2)
@@ -156,7 +159,7 @@ if __name__ == "__main__":
     c12_183_min = compute_exact_complexity(12, atk11_fig["p"], 1, 1, r_out=3, r_in_pp=True)
 
     for name, c in [
-        ("12R fig (1_PP+9+2, p9=156)     ", c12_192),
+        (f"12R fig (1_PP+9+2, p9={p9})     ", c12_192),
         (f"12R fig (2+8+2 std, kin={k_in_2r})   ", c12_282_std),
         ("12R fig (2+8+2 opt-LB, kin=64) ", c12_282_opt),
         ("12R fig (1_PP+8+3 actual)      ", c12_183_actual),
@@ -165,10 +168,10 @@ if __name__ == "__main__":
         print(f"  {name}: |k_in|={c['k_in']:3d}, |k_out|={c['k_out']:3d}, D=2^{c['D_log2']}, T_tot=2^{c['T_total_fullR_log2']}, feasible={c['feasible_sk_cp']}")
 
     report = {
-        "verified_attacks": {"11R_fig": c11_fig, "10R_fig": c10_fig, "10R_code": c10_code},
-        "linear_H_rank_audit": {"11R_fig": ranks_11_fig, "10R_code": ranks_10_code},
+        "p9_replay":p9, "candidate_costs": {"11R_fig": c11_fig, "10R_fig": c10_fig, "10R_code": c10_code},
+        "linear_H_rank_audit": {"10R_fig":check_kout_hi0_rank(10,s10_fig[-1][0]),"11R_fig": ranks_11_fig, "10R_code": ranks_10_code},
         "12R_fig_audit": {
-            "1_PP_9_2_p156": c12_192,
+            "1_PP_9_2_replay": c12_192,
             "2_8_2_standard": {**c12_282_std, "dR_in_n5": in_n5, "dR_in_n19": in_n19},
             "2_8_2_optimistic_lb": c12_282_opt,
             "1_PP_8_3_actual": c12_183_actual,

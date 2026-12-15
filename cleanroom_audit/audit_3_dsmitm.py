@@ -15,6 +15,7 @@ Strictly imports ONLY cleanroom_llbc.py (zero explorer imports).
 """
 
 import json
+import os
 import math
 import random
 import cleanroom_llbc as cl
@@ -654,6 +655,7 @@ if __name__ == "__main__":
               f"k_eff: {info['k_on_eff']} (claim {ckeff}) | "
               f"T_linH={costs['log2_Ttot_norm_linH']} T_nonlinH={costs['log2_Ttot_norm_nonlinH']} (claim {cT})")
 
-    with open("audit_3_results.json", "w") as f:
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_3_results.json")
+    with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
-    print("\nSaved audit_3_results.json")
+    print(f"\nSaved {out_path}")

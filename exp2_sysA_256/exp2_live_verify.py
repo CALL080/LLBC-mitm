@@ -27,6 +27,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import S1, S2, G_func, MASK64, rotl64, apply_sbox64, mixword, round_enc, round_dec
 from exp2_subspace_search import (
     B1, B2, build_disjoint_ks_256,
@@ -40,51 +41,17 @@ def rotl128(x, r):
     r %= 128
     return ((x << r) | (x >> (128 - r))) & MASK128
 
+from verify_all_256 import make_H_completions, key_schedule_256
+
 def make_5_H_completions():
-    def H_indep(x):
-        hi, lo = (x >> 64) & MASK64, x & MASK64
-        return ((G_func(hi) << 64) | G_func(lo)) & MASK128
+    return [(name, fn) for name,fn,_ in make_H_completions()]
 
-    def H_half(x):
-        hi, lo = (x >> 64) & MASK64, x & MASK64
-        return (((G_func(hi) ^ lo) << 64) | G_func(lo)) & MASK128
+def key_schedule_256_H2(kp0,kp1,rounds,H_func,rc0=RC256):
+    return key_schedule_256(kp0,kp1,rounds,H_func,rc0)[0]
 
-    def H_lowonly(x):
-        hi, lo = (x >> 64) & MASK64, x & MASK64
-        return ((hi << 64) | G_func(lo)) & MASK128
-
-    def H_swap(x):
-        hi, lo = (x >> 64) & MASK64, x & MASK64
-        return ((G_func(lo) << 64) | G_func(hi)) & MASK128
-
-    def H_random_linear(x):
-        return (rotl128(x, 17) ^ rotl128(x, 53) ^ rotl128(x, 91)) & MASK128
-
-    return [
-        ("indep", H_indep),
-        ("half", H_half),
-        ("lowonly", H_lowonly),
-        ("swap", H_swap),
-        ("random_linear", H_random_linear),
-    ]
-
-def key_schedule_256_H2(kp0, kp1, rounds, H_func, rc0=1):
-    """Exact proposal paper KS: K'_{j+2} = H^2(K'_{j+1}) ^ K'_j ^ RC_j, lo_j=K'_j[0..63], hi_j=K'_{j+1}[64..127]."""
-    Kp = [kp0 & MASK128, kp1 & MASK128]
-    for j in range(rounds):
-        rc_j = rotl128(rc0, j)
-        h2 = H_func(H_func(Kp[j + 1]))
-        Kp.append((h2 ^ Kp[j] ^ rc_j) & MASK128)
-    subkeys = []
-    for j in range(rounds):
-        lo_j = Kp[j] & MASK64
-        hi_j = (Kp[j + 1] >> 64) & MASK64
-        subkeys.append((lo_j, hi_j))
-    return subkeys
-
-def enc_256(L, R, subkeys, order, rc0=1):
+def enc_256(L, R, subkeys, order, rc0=RC256):
     for t, (lo, hi) in enumerate(subkeys):
-        L, R = round_enc(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_enc(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
     return L, R
 
 def pack_subkeys(subkeys):
@@ -127,18 +94,18 @@ def sample_nonorth_flip(rref: dict, rng: random.Random) -> int:
     p = rng.choice(list(rref.keys()))
     return 1 << p
 
-def eval_fwd_Lm_bit(L0, R0, sk_list, m, y, order, rc0=1):
+def eval_fwd_Lm_bit(L0, R0, sk_list, m, y, order, rc0=RC256):
     L, R = L0, R0
     for t in range(m):
         lo, hi = sk_list[t]
-        L, R = round_enc(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_enc(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
     return (L >> y) & 1
 
-def eval_bwd_Lm_bit(LR, RR, sk_list, R_tot, m, y, order, rc0=1):
+def eval_bwd_Lm_bit(LR, RR, sk_list, R_tot, m, y, order, rc0=RC256):
     L, R = LR, RR
     for t in range(R_tot - 1, m - 1, -1):
         lo, hi = sk_list[t]
-        L, R = round_dec(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_dec(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
     return (L >> y) & 1
 
 def mw_eval(L, T, order):
@@ -150,7 +117,7 @@ def mw_eval(L, T, order):
         mr = apply_sbox64(rotl64(T, B2), S2)
     return mixword(ml, mr, B1, B2)
 
-def compute_true_cp_eq_keys(L0_const, R0_base, sk_list, m_max, order, rc0=1):
+def compute_true_cp_eq_keys(L0_const, R0_base, sk_list, m_max, order, rc0=RC256):
     """
     Compute the exact base-anchored equivalent keys for the CP structure (L_0 = L0_const, base R0_base):
       - eq[0] = (c_L1, 0)         where L_1(R0) = R0 ^ c_L1
@@ -165,7 +132,7 @@ def compute_true_cp_eq_keys(L0_const, R0_base, sk_list, m_max, order, rc0=1):
     states_L = [L]
     for t in range(m_max):
         lo, hi = sk_list[t]
-        L, R = round_enc(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_enc(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
         states_L.append(L)
     c_L1 = (states_L[1] ^ R0_base) & MASK64
     eq = [(c_L1, 0)]
@@ -176,7 +143,7 @@ def compute_true_cp_eq_keys(L0_const, R0_base, sk_list, m_max, order, rc0=1):
             eq.append(sk_list[t])
     return eq
 
-def eval_fwd_CP_base_anchored(R0, R0_base, eq_sk_list, m, y, order, rc0=1):
+def eval_fwd_CP_base_anchored(R0, R0_base, eq_sk_list, m, y, order, rc0=RC256):
     """
     Constructive forward evaluator for 7R/8R CP-MITM using ONLY the base-anchored equivalent keys!
     Computes L_m(R0)[y] ^ L_m(R0_base)[y] (which equals L_m(R0)[y] ^ eq_lo_{m-1}[y]).
@@ -189,7 +156,7 @@ def eval_fwd_CP_base_anchored(R0, R0_base, eq_sk_list, m, y, order, rc0=1):
 
     for t in range(1, m):
         lo_base_next, hi_t = eq_sk_list[t]
-        rc_t = rotl64(rc0, t)
+        rc_t = round_constant(rc0, t)
         T_cur = (L_cur ^ hi_t ^ rc_t) & MASK64
         T_bas = (L_bas ^ hi_t ^ rc_t) & MASK64
         dMW = mw_eval(L_cur, T_cur, order) ^ mw_eval(L_bas, T_bas, order)

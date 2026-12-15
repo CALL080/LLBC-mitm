@@ -29,6 +29,7 @@ for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import MASK64
 from verify_all_256 import (
     MASK128, make_H_completions, key_schedule_256, enc_256_subkeys,
@@ -47,29 +48,20 @@ class LockedOracle256:
         if self.locked:
             raise RuntimeError("Oracle queried after lock! Verification must use only D.")
         self.query_count += 1
-        return enc_256_subkeys(L, R, self._subkeys, self._order, rc0=1)
+        return enc_256_subkeys(L, R, self._subkeys, self._order, rc0=RC256)
 
     def lock(self):
         self.locked = True
 
 
 def recover_master_key_from_KF(lo0, hi0, lo1, hi1, H_func):
-    """
-    Exact H-agnostic reconstruction of (K'_0, K'_1) from (lo_0, hi_0, lo_1, hi_1):
-      K'_1 = (hi_0 << 64) | lo_1
-      K'_0_lo = lo_0
-      K'_0_hi = hi_1 ^ ((H(K'_1) ^ RC'_0) >> 64)   [since K'_2 = H(K'_1) ^ K'_0 ^ RC'_0, RC'_0 = 1]
-    Works for ANY H (linear or nonlinear)!
-    """
-    kp1 = ((hi0 & MASK64) << 64) | (lo1 & MASK64)
-    rc0_128 = 1
-    kp0_hi = (hi1 ^ (((H_func(kp1) ^ rc0_128) >> 64) & MASK64)) & MASK64
-    kp0 = (kp0_hi << 64) | (lo0 & MASK64)
+    """Invert the first two subkey pairs using Eq. (9)-(10)."""
+    kp1 = (lo1 << 64) | hi0
+    kp0 = (lo0 << 64) | ((hi1 ^ H_func(H_func(kp1)) ^ RC256) & MASK64)
     return kp0, kp1
 
-
 def run_7r_256_recovery(kp0_true, kp1_true, H_func, L_mask, T_mask, rng, corrupt_null=False):
-    sk_true, _ = key_schedule_256(kp0_true, kp1_true, rounds=7, H_func=H_func, rc0=1)
+    sk_true, _ = key_schedule_256(kp0_true, kp1_true, rounds=7, H_func=H_func, rc0=RC256)
 
     # Phase 1: Strictly D = 12 known plaintexts (22-bit MITM tag on Delta R_4[1..2])
     oracle = LockedOracle256(sk_true, order="fig")
@@ -130,11 +122,11 @@ def run_7r_256_recovery(kp0_true, kp1_true, H_func, L_mask, T_mask, rng, corrupt
                 # Phase 4: Reconstruct full 256-bit master key and verify strictly against D (0 extra queries!)
                 hi0_cand = hi0_fix | cf
                 kp0_c, kp1_c = recover_master_key_from_KF(lo0_fix, hi0_cand, lo1_full, hi1_fix, H_func)
-                sk_c, _ = key_schedule_256(kp0_c, kp1_c, rounds=7, H_func=H_func, rc0=1)
+                sk_c, _ = key_schedule_256(kp0_c, kp1_c, rounds=7, H_func=H_func, rc0=RC256)
                 if sk_c[6][1] != hi6_cand:
                     continue
-                if enc_256_subkeys(data[0][0][0], data[0][0][1], sk_c, "fig", 1) == data[0][1]:
-                    if enc_256_subkeys(data[1][0][0], data[1][0][1], sk_c, "fig", 1) == data[1][1]:
+                if enc_256_subkeys(data[0][0][0], data[0][0][1], sk_c, "fig", RC256) == data[0][1]:
+                    if enc_256_subkeys(data[1][0][0], data[1][0][1], sk_c, "fig", RC256) == data[1][1]:
                         recovered_keys.append((kp0_c, kp1_c))
 
     assert oracle.query_count == D

@@ -77,7 +77,7 @@ def sub_dim(b: dict) -> int:
 
 def build_mixword_bit_deps(b1, b2):
     a_shifts = [(2*b1+b2)%64, (b1+2*b2)%64, (2*b1+2*b2)%64]
-    b_shifts = [0, (b1+b2)%64, (b1+2*b2)%64, (2*b1+2*b2)%64]
+    b_shifts = [0, (b1+b2)%64, (2*b1 + b2)%64, (2*b1+2*b2)%64]
     ml_bits = [[(y - s) % 64 for s in a_shifts] for y in range(64)]
     mr_bits = [[(y - s) % 64 for s in b_shifts] for y in range(64)]
     return ml_bits, mr_bits

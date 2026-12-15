@@ -252,9 +252,16 @@ def analyze_ks_linear_map(name, fn, nbits, max_t=20, max_period=1000):
     rank_1 = gf2_rank(M, nbits)
     rank_2 = gf2_rank(M2, nbits)
 
-    half = nbits // 2
-    hi_idx = list(range(half, nbits))
-    lo_idx = list(range(0, half))
+    if nbits == 64:
+        # Even/odd 16-bit word pairs: (w1,w3) vs (w2,w4)
+        hi_idx = list(range(16, 32)) + list(range(48, 64))
+        lo_idx = list(range(0, 16)) + list(range(32, 48))
+        cross_basis = "even_odd_16bit_word_pairs"
+    else:
+        half = nbits // 2
+        hi_idx = list(range(half, nbits))
+        lo_idx = list(range(0, half))
+        cross_basis = "64bit_halves"
     cross_1 = [
         gf2_submatrix_rank(M, hi_idx, lo_idx),
         gf2_submatrix_rank(M, lo_idx, hi_idx),
@@ -325,8 +332,10 @@ def analyze_ks_linear_map(name, fn, nbits, max_t=20, max_period=1000):
         "nbits": nbits,
         "rank_1": rank_1,
         "rank_2": rank_2,
+        "cross_basis": cross_basis,
         "cross_1": cross_1,
         "cross_2": cross_2,
+        "rot4_comm_ker_dim_M2": rot4_comm_ker,
         "rot4_comm_ker_dim": rot4_comm_ker,
         "zero_subkey_nullities": nullities,
         "mks_period": period,
@@ -334,16 +343,18 @@ def analyze_ks_linear_map(name, fn, nbits, max_t=20, max_period=1000):
 
 
 def main():
-    results = {"diffusion": [], "ks_128": [], "ks_256": {}}
+    results = {"recommended_primary": "(7,20) + G'_wire64_s7", "recommended_secondary": "(17,56) + G'_wire64_s7", "diffusion": [], "ks_128": [], "ks_256": {}}
 
     print("=== AUDIT 4: AGENT 6 ZERO-GE REPAIR (CLEAN-ROOM VERIFICATION) ===")
     print("\n1. MixWord Ranks & Exact Bit-Level Diffusion (R_f):")
     for label, b1, b2 in [
         ("Orig_128_128_(3,19)", 3, 19),
         ("Orig_128_256_(5,19)", 5, 19),
-        ("Repaired_(7,45)", 7, 45),
-        ("Repaired_(5,15)", 5, 15),
-        ("Repaired_(3,14)", 3, 14),
+        ("Primary_(7,20)", 7, 20),
+        ("Secondary_(17,56)", 17, 56),
+        ("Control_(7,45)", 7, 45),
+        ("Control_(5,15)", 5, 15),
+        ("Legacy_(3,14)", 3, 14),
     ]:
         ranks = mixword_ranks(b1, b2)
         df_fig_fwd = compute_diffusion(b1, b2, "fig", "fwd", max_r=6, exact_sbox=True)
@@ -396,7 +407,7 @@ def main():
         results["ks_128"].append(info)
         print(
             f"  {name:15s}: rank(G)={info['rank_1']}, rank(G^2)={info['rank_2']}, "
-            f"cross(G^2)={info['cross_2']}, rot4_ker={info['rot4_comm_ker_dim']}, "
+            f"cross(G^2)={info['cross_2']}, rot4_ker(G^2)={info['rot4_comm_ker_dim_M2']}, "
             f"period={info['mks_period']}, nullities={info['zero_subkey_nullities']}"
         )
 
@@ -405,11 +416,11 @@ def main():
     results["ks_256"] = h_info
     print(
         f"  {h_info['name']:15s}: rank(H)={h_info['rank_1']}, rank(H^2)={h_info['rank_2']}, "
-        f"cross(H^2)={h_info['cross_2']}, rot4_ker={h_info['rot4_comm_ker_dim']}, "
+        f"cross(H'^2)={h_info['cross_2']}, rot4_ker(H'^2)={h_info['rot4_comm_ker_dim_M2']}, "
         f"period={h_info['mks_period']}, nullities={h_info['zero_subkey_nullities']}"
     )
 
-    out_path = os.path.join(os.path.dirname(__file__), "audit_4_results.json")
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_4_results.json")
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"\nSaved {out_path}")

@@ -11,9 +11,9 @@ from llbc_core import G_func, build_mat64, gf2_rank, rotl64, MASK64
 def build_mixword_deps(b1, b2):
     """For each output bit y in 0..63 of MixWord(ML, MR), return (ml_nibbles_set, mr_nibbles_set)."""
     # A = L^{2b1+b2} ^ L^{b1+2b2} ^ L^{2b1+2b2}
-    # B = I ^ L^{b1+b2} ^ L^{b1+2b2} ^ L^{2b1+2b2}
+    # B = I ^ L^{b1+b2} ^ L^{2b1+b2} ^ L^{2b1+2b2}
     a_shifts = [(2*b1+b2)%64, (b1+2*b2)%64, (2*b1+2*b2)%64]
-    b_shifts = [0, (b1+b2)%64, (b1+2*b2)%64, (2*b1+2*b2)%64]
+    b_shifts = [0, (b1+b2)%64, (2*b1 + b2)%64, (2*b1+2*b2)%64]
     deps_ml = []
     deps_mr = []
     for y in range(64):

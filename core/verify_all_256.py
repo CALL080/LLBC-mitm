@@ -19,6 +19,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 import numpy as np
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import S1, S2, MASK64, rotl64, apply_sbox64, mixword, round_enc, round_dec, gf2_rank, build_mat64
 
 B1, B2 = 5, 19
@@ -32,56 +33,44 @@ def rotl128(x, r):
 # 1. LLBC-128-256 with pluggable H completions (linear & nonlinear)
 # ---------------------------------------------------------------------------
 def make_H_completions():
-    rng = random.Random(2026)
-    # 1) Zero H
-    H_zero = lambda x: 0
-    # 2) Identity H
-    H_id = lambda x: x & MASK128
-    # 3) Random linear rotation/XOR H_lin1
-    H_lin1 = lambda x: (rotl128(x, 17) ^ rotl128(x, 53) ^ rotl128(x, 91)) & MASK128
-    # 4) Random linear H_lin2 (different shifts)
-    H_lin2 = lambda x: (rotl128(x, 7) ^ rotl128(x, 31) ^ rotl128(x, 113)) & MASK128
-    # 5) Nonlinear H_nonlin (applies S1/S2 on both 64-bit halves + rotation)
-    def H_nonlin(x):
-        hi = (x >> 64) & MASK64
-        lo = x & MASK64
-        nhi = apply_sbox64(rotl64(hi, 11), S1) ^ rotl64(lo, 23)
-        nlo = apply_sbox64(rotl64(lo, 7), S2) ^ rotl64(hi, 37)
-        return ((nhi << 64) | nlo) & MASK128
-    return [
-        ("H_zero", H_zero, True),
-        ("H_id", H_id, True),
-        ("H_lin1", H_lin1, True),
-        ("H_lin2", H_lin2, True),
-        ("H_nonlin", H_nonlin, False),
-    ]
+    """Appendix C, in the order used by the fixed-key audit."""
+    from llbc_core import G_func
+    def lin2(x):
+        hi,lo=x>>64,x & MASK64
+        return ((G_func(hi)^rotl64(lo,11))<<64) | (G_func(lo)^rotl64(hi,5))
+    def nonlin(x):
+        hi,lo=x>>64,x & MASK64
+        return ((apply_sbox64(rotl64(hi^lo,5),S1)^rotl64(lo,19))<<64) | (apply_sbox64(rotl64(lo,13),S2)^rotl64(hi,3))
+    return [('H_zero',lambda x:0,True), ('H_id',lambda x:x,True),
+            ('H_lin1',lambda x:rotl128(x,7)^rotl128(x,29)^x,True),
+            ('H_lin2',lin2,True), ('H_nonlin',nonlin,False)]
 
-def key_schedule_256(kp0, kp1, rounds, H_func, rc0=1):
+def key_schedule_256(kp0, kp1, rounds, H_func, rc0=RC256):
     """
     K'_0 = kp0 (128-bit), K'_1 = kp1 (128-bit).
-    K'_{j+2} = H(K'_{j+1}) ^ K'_j ^ RC'_j.
+    K'_{j+2} = H^2(K'_{j+1}) ^ K'_j ^ RC'_j.
     Round j uses lo_j = K'_j[0..63], hi_j = K'_{j+1}[64..127].
     """
     Kp = [kp0 & MASK128, kp1 & MASK128]
     for j in range(rounds):
-        rc_j = rotl128(rc0, j)
-        Kp.append((H_func(Kp[j + 1]) ^ Kp[j] ^ rc_j) & MASK128)
+        rc_j = round_constant(rc0, j)
+        Kp.append((H_func(H_func(Kp[j + 1])) ^ Kp[j] ^ rc_j) & MASK128)
     subkeys = []
     for j in range(rounds):
-        lo_j = Kp[j] & MASK64
-        hi_j = (Kp[j + 1] >> 64) & MASK64
+        lo_j = Kp[j] >> 64
+        hi_j = Kp[j + 1] & MASK64
         subkeys.append((lo_j, hi_j))
     return subkeys, Kp
 
-def enc_256_subkeys(L, R, subkeys, order="fig", rc0=1):
+def enc_256_subkeys(L, R, subkeys, order="fig", rc0=RC256):
     for t, (lo, hi) in enumerate(subkeys):
-        L, R = round_enc(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_enc(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
     return L, R
 
-def dec_256_subkeys(L, R, subkeys, order="fig", rc0=1):
+def dec_256_subkeys(L, R, subkeys, order="fig", rc0=RC256):
     for t in range(len(subkeys) - 1, -1, -1):
         lo, hi = subkeys[t]
-        L, R = round_dec(L, R, lo, hi, rotl64(rc0, t), B1, B2, order)
+        L, R = round_dec(L, R, lo, hi, round_constant(rc0, t), B1, B2, order)
     return L, R
 
 def test1_H_independence():
@@ -126,15 +115,15 @@ def test1_H_independence():
 # ---------------------------------------------------------------------------
 # 2. 7-Round Classical H-independent MITM (|K_F|=|K_B|=220) + 5R Low-Data KP-MITM
 # ---------------------------------------------------------------------------
-def partial_R4_fwd_2bits(L0, R0, hi0, lo0, hi1, lo1_mask, lo1_hi2_mask, order, rc0=1):
+def partial_R4_fwd_2bits(L0, R0, hi0, lo0, hi1, lo1_mask, lo1_hi2_mask, order, rc0=RC256):
     """Compute bits 1..2 of R_4 = R_2 ^ (lo_2^hi_3) ^ RC_3 ^ MW_2(L_2, T_2) WITHOUT lo_2^hi_3 (cancels in diff)."""
     # Round 0
-    L1, R1 = round_enc(L0, R0, lo0, hi0, rotl64(rc0, 0), B1, B2, order)
+    L1, R1 = round_enc(L0, R0, lo0, hi0, round_constant(rc0, 0), B1, B2, order)
     # Round 1
-    L2_nokey, R2 = round_enc(L1, R1, 0, hi1, rotl64(rc0, 1), B1, B2, order)
+    L2_nokey, R2 = round_enc(L1, R1, 0, hi1, round_constant(rc0, 1), B1, B2, order)
     # Round 2: we only need active nibbles of L_2 <<< 5 (from lo1_mask) and T_2 <<< 19 (from lo1_hi2_mask)
     L2_eff = L2_nokey ^ lo1_mask
-    T2_eff = L2_nokey ^ lo1_hi2_mask ^ rotl64(rc0, 2)
+    T2_eff = L2_nokey ^ lo1_hi2_mask ^ round_constant(rc0, 2)
     if order == "fig":
         ml = apply_sbox64(rotl64(T2_eff, B2), S2)
         mr = apply_sbox64(rotl64(L2_eff, B1), S1)
@@ -144,15 +133,15 @@ def partial_R4_fwd_2bits(L0, R0, hi0, lo0, hi1, lo1_mask, lo1_hi2_mask, order, r
     R4_nolin = R2 ^ mixword(ml, mr, B1, B2)
     return (R4_nolin >> 1) & 0x3
 
-def partial_R4_bwd_2bits(L7, R7, hi6, lo6, hi5, lo5_mask, lo5_hi4_mask, order, rc0=1):
+def partial_R4_bwd_2bits(L7, R7, hi6, lo6, hi5, lo5_mask, lo5_hi4_mask, order, rc0=RC256):
     """Compute bits 1..2 of R_4 = L_5 ^ lo_4 ^ MW_4(L_4, R_5) WITHOUT lo_4 (cancels in diff)."""
     # Round 6 backward
-    L6, R6 = round_dec(L7, R7, lo6, hi6, rotl64(rc0, 6), B1, B2, order)
+    L6, R6 = round_dec(L7, R7, lo6, hi6, round_constant(rc0, 6), B1, B2, order)
     # Round 5 backward (without lo_5)
-    L5, R5_nokey = round_dec(L6, R6, 0, hi5, rotl64(rc0, 5), B1, B2, order)
+    L5, R5_nokey = round_dec(L6, R6, 0, hi5, round_constant(rc0, 5), B1, B2, order)
     # Round 4 backward: T_4 = R_5 = R5_nokey ^ lo_5; L_4 = R5_nokey ^ (lo_5 ^ hi_4) ^ RC_4
     T4_eff = R5_nokey ^ lo5_mask
-    L4_eff = R5_nokey ^ lo5_hi4_mask ^ rotl64(rc0, 4)
+    L4_eff = R5_nokey ^ lo5_hi4_mask ^ round_constant(rc0, 4)
     if order == "fig":
         ml = apply_sbox64(rotl64(T4_eff, B2), S2)
         mr = apply_sbox64(rotl64(L4_eff, B1), S1)
@@ -168,7 +157,7 @@ def active_key_masks_for_bits(target_bits, order):
     for i in target_bits:
         for s in (29, 43, 48):
             ml_bits.add((i - s) % 64)
-        for s in (0, 24, 43, 48):
+        for s in (0, 24, 29, 48):
             mr_bits.add((i - s) % 64)
     ml_nibs = {b // 4 for b in ml_bits}
     mr_nibs = {b // 4 for b in mr_bits}
@@ -292,9 +281,9 @@ def reconstruct_and_verify_core(attack_dict, order):
 
 def test3_ddt_and_empirical():
     print("\n=== TEST 3: Exact DDT Trail Audit + Empirical 3R Middle Sub-Trail Test (+ Null Control) ===")
-    with open("best_11r_fig.json") as f:
+    with open(__import__("pathlib").Path(__file__).resolve().parents[1]/"specs"/"best_11r_fig.json") as f:
         atk11_fig = json.load(f)
-    with open("best_dmitm_256.json") as f:
+    with open(__import__("pathlib").Path(__file__).resolve().parents[1]/"specs"/"best_dmitm_256.json") as f:
         all_dmitm = json.load(f)
     atk10_fig = all_dmitm["fig"]["10"]
     atk10_code = all_dmitm["code"]["10"]
@@ -309,8 +298,8 @@ def test3_ddt_and_empirical():
     # Empirical 3-round middle sub-trail test (the [w, 0, w] core!) on live LLBC-128-256!
     rng = random.Random(303)
     for label, order, states, rws in [
-        ("11R-fig  3R-mid [6,0,6] (p=12)", "fig", s11_fig, rw11_fig),
-        ("10R-code 3R-mid [4,0,4] (p=8) ", "code", s10_code, rw10_code),
+        ("11R-fig  3R-mid (local only)", "fig", s11_fig, rw11_fig),
+        ("10R-code 3R-mid", "code", s10_code, rw10_code),
     ]:
         z_idx = rws.index(0)
         d_in = states[z_idx - 1]
@@ -358,9 +347,13 @@ def test4_outer_rounds(atk11_fig, s11_fig, atk10_code, s10_code):
     MA_inv = aug[:, 64:]
     assert np.array_equal((MA @ MA_inv) % 2, np.eye(64, dtype=np.uint8))
 
+    from pathlib import Path
+    atk10_fig = json.loads((Path(__file__).resolve().parents[1]/"specs/best_dmitm_256.json").read_text())["fig"]["10"]
+    s10_fig, _, _ = reconstruct_and_verify_core(atk10_fig, "fig")
     for label, order, atk, states in [
         ("11R fig ", "fig", atk11_fig, s11_fig),
         ("10R code", "code", atk10_code, s10_code),
+        ("10R fig ", "fig", atk10_fig, s10_fig),
     ]:
         dL_in, dR_in = states[0]
         dL_out, dR_out = states[-1]
@@ -387,12 +380,12 @@ def test4_outer_rounds(atk11_fig, s11_fig, atk10_code, s10_code):
             # Pick a state X1 = (L1, R1) at Round 1, compute X1' = X1 ^ (dL_in, dR_in),
             # decrypt Round 0 to get P and P', verify L0' == L0 ^ dR_in (0 key bits!)
             L1, R1 = rng.getrandbits(64), rng.getrandbits(64)
-            L0, R0 = round_dec(L1, R1, sk[0][0], sk[0][1], rotl64(1, 0), B1, B2, order)
-            L0p, R0p = round_dec(L1 ^ dL_in, R1 ^ dR_in, sk[0][0], sk[0][1], rotl64(1, 0), B1, B2, order)
+            L0, R0 = round_dec(L1, R1, sk[0][0], sk[0][1], round_constant(RC256, 0), B1, B2, order)
+            L0p, R0p = round_dec(L1 ^ dL_in, R1 ^ dR_in, sk[0][0], sk[0][1], round_constant(RC256, 0), B1, B2, order)
             assert (L0 ^ L0p) == dR_in, "Parallel Partitioning coset invariant failed!"
             # Also verify dR0 == dL_in ^ dMW0(L0, L0^dR_in, hi_0) (independent of lo_0 and R0!)
-            T0 = L0 ^ sk[0][1] ^ 1
-            T0p = L0p ^ sk[0][1] ^ 1
+            T0 = L0 ^ sk[0][1] ^ RC256
+            T0p = L0p ^ sk[0][1] ^ RC256
             if order == "fig":
                 mw0 = mixword(apply_sbox64(rotl64(T0, B2), S2), apply_sbox64(rotl64(L0, B1), S1), B1, B2)
                 mw0p = mixword(apply_sbox64(rotl64(T0p, B2), S2), apply_sbox64(rotl64(L0p, B1), S1), B1, B2)
@@ -405,17 +398,17 @@ def test4_outer_rounds(atk11_fig, s11_fig, atk10_code, s10_code):
             # 4b) Test r_out = 2 (Rounds R-2 and R-1) exact key-bit invariance:
             # Start at Round R-2 input X_out = (L_e, R_e), encrypt 2 rounds to C and C'
             Le, Re = rng.getrandbits(64), rng.getrandbits(64)
-            C = enc_256_subkeys(Le, Re, sk[R_tot-2:], order, rc0=rotl64(1, R_tot-2))
-            Cp_true = enc_256_subkeys(Le ^ dL_out, Re ^ dR_out, sk[R_tot-2:], order, rc0=rotl64(1, R_tot-2))
+            C = enc_256_subkeys(Le, Re, sk[R_tot-2:], order, rc0=round_constant(RC256, R_tot-2))
+            Cp_true = enc_256_subkeys(Le ^ dL_out, Re ^ dR_out, sk[R_tot-2:], order, rc0=round_constant(RC256, R_tot-2))
 
             # Now compute Cp using ONLY the k_out bits (randomize ALL OTHER bits of lo_{R-2}, lo_{R-1}, hi_{R-2}!)
             def compute_Cp_from_kout(C_in, hi_last, lo_last_eff, lo_hi_eff, rand_lo_prev):
                 LR, RR = C_in
                 # Round R-1 backward using ONLY hi_last
-                L_m1, R_m1_nokey = round_dec(LR, RR, 0, hi_last, rotl64(1, R_tot-1), B1, B2, order)
+                L_m1, R_m1_nokey = round_dec(LR, RR, 0, hi_last, round_constant(RC256, R_tot-1), B1, B2, order)
                 # Round R-2 delta MW using ONLY lo_last_eff (for T_{R-2}) and lo_hi_eff (for L_{R-2})
                 T_m2 = R_m1_nokey ^ lo_last_eff
-                L_m2 = R_m1_nokey ^ lo_hi_eff ^ rotl64(1, R_tot-2)
+                L_m2 = R_m1_nokey ^ lo_hi_eff ^ round_constant(RC256, R_tot-2)
                 T_m2p = T_m2 ^ dL_out
                 L_m2p = L_m2 ^ dL_out
                 if order == "fig":
@@ -458,4 +451,4 @@ if __name__ == "__main__":
     test2_7r_classical_mitm()
     atk11_fig, s11_fig, atk10_code, s10_code = test3_ddt_and_empirical()
     test4_outer_rounds(atk11_fig, s11_fig, atk10_code, s10_code)
-    print("\nALL 4 VERIFICATION SUITES PASSED WITH ZERO ERRORS!")
+    print("\nComponent tests completed. Trail validity does not imply data feasibility.")

@@ -1,91 +1,51 @@
-# Single-Key Meet-in-the-Middle Cryptanalysis and Zero-Overhead Hardware Repair of LLBC
+# LLBC Single-Key MITM Cryptanalysis & Zero-GE Design Repair (Reproducibility Artifact)
 
-Reproducibility artifact and verification repository accompanying:
+Clean-room reproducibility artifact for single-key Meet-in-the-Middle (MITM), Differential-MITM (Diff-MITM), Demirci-Selcuk MITM (DS-MITM), and +0 GE / +0 depth wire-only design repairs on **LLBC-128-128** and **LLBC-128-256** under the exact proposal specification (True Eq. (5): $B(x) = x \oplus (x \lll (b_1+b_2)) \oplus (x \lll (2b_1+b_2)) \oplus (x \lll (2b_1+2b_2))$, with both `fig` and `code` branch orderings and 5 independent $H$ completions for LLBC-128-256).
 
-> **Single-Key Meet-in-the-Middle Cryptanalysis and Zero-Overhead Hardware Repair of the Low-Latency IoT Block Cipher LLBC**  
-> *(Submitted to Journal of Information Security and Applications)*
-
-This repository contains **only** the cipher reference implementations (`fig` and `code` branch orderings, plus the five $H$ completions $\mathcal{H}_5$), algebraic/SAT/MITM search models, live reduced-key-space witnesses (`oracle.lock()`), clean-room audit scripts, and +0 GE / +0-depth hardware repair verification code. LaTeX sources and figure-plotting scripts are intentionally excluded to keep the verification artifact minimal and self-contained.
-
----
-
-## 1. Quick Start (Clean-Room Verification)
-
-Requirements: Python 3.10+ with `numpy` and `python-sat`.
+## Quick Start
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python3 verify_all.py
 ```
 
-`verify_all.py` executes all 14 core verification scripts from a clean state (~2 minutes on a standard CPU) and checks:
-1. **Clean-Room Audits 1–4 & Unified Compiler** (`cleanroom_audit/`): Independent re-verification of all System A (128-bit & 256-bit), System B-1 (DS-MITM), and +0 GE repair claims.
-2. **Unified Three-Metric Cost Accounting** (`exp5_witnesses/cost_units_mitm.py`): Exact $\log_2 T_{\mathrm{full}}$, $\log_2 T_{\mathrm{GE}}$, and $\log_2 T_{\mathrm{Sbox}}$ conversions.
-3. **Live Reduced-Key-Space Witnesses 1–4** (`exp5_witnesses/witness_*.py`): Live key recovery and filter-rate calibration under strict `oracle.lock()` ($0$ extra queries), including 5-$H$ independence on `LLBC-128-256`.
-4. **Hardware Repair Verification** (`exp6_repair/exp6_repair_eval.py`): Exact $128/128$ bit-level 4-round diffusion ($R_f = 4$) across all 4 directions, invertibility of $G'_{\mathrm{wire64\_s7}}$ and $H'_{\mathrm{wire128\_s7}}$, and zero-subkey nullity elimination.
-5. **Live Attack & Wall Proofs** (`exp1_sysA_128/exp1a_verify_8r_and_proof.py`, `exp2_sysA_256/exp2_live_verify.py`, `exp3_dsmitm/dsmitm_live_verify.py`).
+`verify_all.py` runs all 15 verification steps from a clean state (zero pre-generated result files) and exits immediately with a non-zero code if any assertion fails.
 
----
+## Key Verified Results (True Eq. (5))
 
-## 2. Repository Structure
+- **LLBC-128-128 (System A, Single-Key MITM)**:
+  - 7R Low-Data KP-MITM (`code`, $D = 12$ KP): $T_{\text{full}} = 2^{119.16}$, $T_{\text{GE}} = 2^{118.88}$; (`fig`, $D = 7$ KP): $T_{\text{full}} = 2^{123.32}$, $T_{\text{GE}} = 2^{123.04}$.
+  - 8R Pure SK-CP (`code`, 1R-IS@(0), $y \in \{9,10\}$, $d_R = 12, d_B = 7, k = 4$): $D = 2^{14}$, $T_{\text{full}} = 2^{123.21}$.
+  - 9R Pure SK-CP (`fig`, 2R-IS@(0,1), $y \in \{45,46\}$, $d_R = 3, d_B = 1, k = 1$): $D = 2^{39}$, $T_{\text{full}} = 2^{127.81}$.
+- **LLBC-128-256 (System B, 10R Diff-MITM, $H$-Independent Across 5 Completions)**:
+  - **10R `code` collapse-free** (`1_PP + 7 + 2`, $\Delta = \text{0x4}$, $p = 106$, weights `[18, 31, 4, 0, 4, 31, 18]`, 0/100 dead keys): $D = 2^{107}$, $T_{\text{full}} = 2^{234.26}$, $T_{\text{GE}} = 2^{234.24}$, $M = 2^{64}$.
+  - **10R `fig` min-weight (Markov)** (`1_PP + 7 + 2`, $\Delta = \text{0x2}$, $p = 106$, weights `[27, 20, 5, 0, 5, 20, 29]`): $D = 2^{107}$, $T_{\text{full}} = 2^{234.26}$, $T_{\text{GE}} = 2^{234.24}$, $M = 2^{64}$.
+  - **10R `fig` collapse-free** (`1_PP + 7 + 2`, $\Delta = \text{0x1}$, $p = 114$, weights `[16, 34, 4, 0, 4, 34, 22]`, 0/100 dead keys): $D = 2^{115}$, $T_{\text{full}} = 2^{242.26}$, $T_{\text{GE}} = 2^{242.24}$, $M = 2^{64}$.
+  - **11R `fig` (rejected)**: Best 8R core has $p = 132$ ($D = 2^{133} > 2^{128}$ codebook limit, `fits_codebook: false`).
+- **Zero-GE / Zero-Depth Design Repair**:
+  - **Primary recommended**: `(7, 20) + G'_wire64_s7` (secondary: `(17, 56) + G'_wire64_s7`), achieving $R_f = (4,4,4,4)$ across (`fig`/`code`, fwd/bwd), 128/128 4R bit-level diffusion, MixWord ranks `(64, 63, 64)`, even/odd 16-bit word-pair `cross(G^2) = [24, 16]` (vs. `[0, 0]` for `G_orig`), `rot4_ker(H'^2) = 29`, and full 6R/7R/8R KP-MITM resistance across both branch orderings.
 
-| Directory | Purpose |
-|---|---|
-| `core/` | `llbc_core.py` (LLBC-128-128/256 `fig` & `code` reference implementations), `diag_diffusion_ks.py` (exact bit-level diffusion & key-schedule diagnostics), `referee_llbc.py`, `audit_exp5.py`, `verify_all_256.py` ($\mathcal{H}_5$ completions), `step2_fast_sat.py` / `step5_deep_extend.py` (SAT differential core helpers) |
-| `specs/` | Fixed input JSON specifications (`best_11r_fig.json`, `best_dmitm_256.json`, `dsmitm_exact_refined.json`) consumed by downstream verification scripts |
-| `exp1_sysA_128/` | System A direct MITM on LLBC-128-128: 7R KP, 9R `fig` `2R-IS@(0,1)`, 8R `code` `1R-IS@(0)`, 10R impossibility wall, and 4-convention key-schedule bit-order robustness |
-| `exp2_sysA_256/` | System A $H$-independent MITM on LLBC-128-256: 7R KP, 8R `2R-PIS` + prefix-trie early-abort, 9R algebraic impossibility audit, and live verification |
-| `exp3_dsmitm/` | System B-1 deterministic Demirci–Selçuk MITM: 5R distinguisher, 6R parameter ceiling ($P_{\min}$), 8R/9R key recovery, and 200-trial live verification |
-| `exp4_dmitm/` | System B-2 Differential-MITM: SAT 8R differential core bounds, 10R/11R `1_PP+8+2` complexity audit, 12R barriers, and 100-key empirical fixed-key contrast audit |
-| `exp5_witnesses/` | Live reduced-key-space witnesses (Witnesses 1–4) under `oracle.lock()` and unified cost-unit calculator |
-| `exp6_repair/` | +0 GE / +0-depth wire-only repair evaluation: rotations $(3,14)$, $G'_{\mathrm{wire64\_s7}}$, $H'_{\mathrm{wire128\_s7}}$, and 6R–8R MITM resistance |
-| `cleanroom_audit/` | Independent clean-room implementation (`cleanroom_llbc.py`) and audit suite (`audit_1`–`audit_4`, `compile_final_audit.py`) |
+## Paper Table-to-Script Mapping
 
----
-
-## 3. Paper-to-Code Mapping (Tables, Figures & Theorems)
-
-| Paper Element | Description | Primary Script(s) |
+| Paper Table | Description | Reproducing Script(s) |
 |---|---|---|
-| **Table 1** | Master summary of clean-room audited attacks ($T_{\mathrm{full}}, T_{\mathrm{GE}}, T_{\mathrm{Sbox}}$) | `exp5_witnesses/cost_units_mitm.py`, `cleanroom_audit/compile_final_audit.py` |
-| **Table 2** & **Fig. 1** | `fig` vs. `code` discrepancy, $(3,19)$ nibble alignment ($R_f=5$), $G$ period-40 & 64-bit nullity, 4-convention KS robustness | `core/diag_diffusion_ks.py`, `exp1_sysA_128/exp1c_ks_bitorder_robustness.py` |
-| **Table 3** & **Fig. 2** | System A direct MITM (`128` & `256`, early-abort costs, 9R/10R impossibility walls) | `exp1_sysA_128/exp1a_code_pure_cp.py`, `exp1b_fig_10r_push.py`, `exp2_sysA_256/exp2_complete_optimization.py`, `cleanroom_audit/audit_1_sk_128.py`, `audit_2_sk_256.py` |
-| **Table 4** & **Fig. 3** | System B-1 deterministic DS-MITM (universal 9R ceiling, 6R $P_{\min}$ wall, 200-trial live checks) | `exp3_dsmitm/dsmitm_exact_refined.py`, `exp3_dsmitm/dsmitm_live_verify.py`, `cleanroom_audit/audit_3_dsmitm.py` |
-| **Table 5**, **Fig. 4**, **Fig. A.1** | System B-2 Differential-MITM (`1_PP+8+2`, 12R barriers, 100-key fixed-key collapse contrast) | `exp4_dmitm/exp2_12r_and_complexity_audit.py`, `exp4_dmitm/exp3_100key_fixed_key_audit.py`, `exp4_dmitm/exp3b_collapse_free_519.py` |
-| **Table 6** & **Fig. B.1** | Live reduced-key-space calibration (Witnesses 1–4 under `oracle.lock()`) | `exp5_witnesses/witness_1_7r_128_kp.py` – `witness_4_11r_256_dmitm_5H.py` |
-| **Table 8** & **Fig. 6** | +0 GE / +0-depth hardware repair: $(3,14)$, $G'_{\mathrm{wire64\_s7}}$, $H'_{\mathrm{wire128\_s7}}$, $R_f=4$ ceiling (Theorem 9) | `exp6_repair/exp6_repair_eval.py`, `cleanroom_audit/audit_4_repair.py` |
-| **Table A.1** | Exact reproducible bit and nibble coordinates for System A and System B-1 | `exp1_sysA_128/`, `exp2_sysA_256/`, `exp3_dsmitm/dsmitm_exact_refined.py` |
+| Table 1 | Unified three-metric cost comparison ($T_{\text{GE}}, T_{\text{S-box}}, T_{\text{full}}$) | `exp5_witnesses/cost_units_mitm.py` |
+| Table 2 | LLBC-128-128 System A (7R KP, 8R `code` & 9R `fig` SK-CP) | `cleanroom_audit/audit_1_sk_128.py`, `exp1_sysA_128/exp1a_verify_8r_and_proof.py` |
+| Table 3 | LLBC-128-256 $H$-independent System A (7R KP & 8R 2R-PIS) | `cleanroom_audit/audit_2_sk_256.py`, `exp2_sysA_256/exp2_live_verify.py` |
+| Table 4 | 9R DS-MITM ceiling & live verification | `cleanroom_audit/audit_3_dsmitm.py`, `exp3_dsmitm/dsmitm_live_verify.py` |
+| Table 5 | LLBC-128-256 10R Diff-MITM trails & 11R codebook boundary | `specs/best_dmitm_256.json`, `test_spec.py`, `exp5_witnesses/cost_units_mitm.py` |
+| Table 6 | Live reduced-key-space witnesses W1--W4 | `exp5_witnesses/witness_1..4*.py` |
+| Table 7 | Key-schedule linear algebra (`G_orig`, `G_swap`, `G'_wire64_s7`, `H'_wire128_s7`) | `cleanroom_audit/audit_4_repair.py`, `exp6_repair/exp6_repair_eval.py` |
+| Table 8 | Zero-GE diffusion & KP-MITM resistance (`(7,20)` primary, `(17,56)` secondary) | `cleanroom_audit/audit_4_repair.py`, `cleanroom_audit/compile_final_audit.py`, `exp6_repair/exp6_repair_eval.py` |
 
----
+## Directory Layout
 
-## 4. Running Heavy Search & Fixed-Key Audits Individually
-
-The full SAT differential searches and 100-key empirical fixed-key audits take longer than the quick suite and can be run individually from the repository root:
-
-```bash
-# System A 4-convention key-schedule robustness (Table 2 Panel B)
-python3 exp1_sysA_128/exp1c_ks_bitorder_robustness.py
-
-# System A 9R code / 10R fig impossibility wall enumeration (Proposition 3)
-python3 exp1_sysA_128/exp1a_code_pure_cp.py
-python3 exp1_sysA_128/exp1b_fig_10r_push.py
-
-# System B-2 12R complexity barrier audit (Theorem 8, Table 5 Panel A)
-python3 exp4_dmitm/exp2_12r_and_complexity_audit.py
-
-# System B-2 100-key empirical fixed-key collapse contrast (Proposition 4, Table 5 Panel B)
-python3 exp4_dmitm/exp3_100key_fixed_key_audit.py
-python3 exp4_dmitm/exp3b_collapse_free_519.py
-
-# SAT 8R differential lower-bound verification (Theorem 8)
-python3 exp4_dmitm/exp1b_sat_exact_bounds.py
-```
-
----
-
-## 5. Notes for Third-Party Reproducibility
-
-- **Clean-room execution**: No pre-computed result logs are bundled; running `verify_all.py` or individual scripts generates fresh JSON outputs under `results/` from scratch.
-- **Platform note**: On Windows, replace `python3` with `python` (Python 3.10+ tested).
-- **Fixed input specs (`specs/`)**: Contains only the minimal structural parameters (`best_11r_fig.json`, `best_dmitm_256.json`, `dsmitm_exact_refined.json`) needed by downstream complexity and live-witness scripts; each can also be regenerated via the search scripts in Section 4.
-- **Zero extra oracle queries**: All four live reduced-key-space witnesses (`exp5_witnesses/witness_*.py`) enforce `oracle.lock()`, guaranteeing strictly zero uncounted verification queries.
+- `core/`: Reference implementations (`llbc_core.py`, `referee_llbc.py`, `verify_all_256.py`) and SAT/analysis utilities.
+- `cleanroom_audit/`: Zero-import independent clean-room implementation (`cleanroom_llbc.py`) and Audits 1--4 + compiler.
+- `exp1_sysA_128/`, `exp2_sysA_256/`, `exp3_dsmitm/`, `exp4_dmitm/`: Search and verification scripts for Systems A, DS-MITM, and Diff-MITM.
+- `exp5_witnesses/`: Live reduced-key-space witnesses W1--W4 and unified three-metric cost model.
+- `exp6_repair/`: Hardware +0 GE / +0 depth repair evaluation.
+- `specs/`: Verified Diff-MITM and DS-MITM specification JSON files.
+- `results/`: Empty in clean-room distribution (`.gitkeep` only); populated on execution.

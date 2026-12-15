@@ -13,6 +13,14 @@ S2 = [0xE, 0xC, 0x8, 0x4, 0xB, 0xD, 0x1, 0x5, 0xF, 0x3, 0xA, 0x2, 0x9, 0x7, 0x0,
 MASK64 = (1 << 64) - 1
 MASK16 = (1 << 16) - 1
 
+RC128 = 0x243F6A88
+RC256 = 0x85A308D3
+
+def round_constant(seed, index):
+    """32-bit rotation followed by zero extension, Eqs. (7), (9)."""
+    r = index % 32
+    return ((seed << r) | (seed >> (32-r))) & 0xffffffff
+
 def rotl64(x: int, r: int) -> int:
     r %= 64
     return ((x << r) | (x >> (64 - r))) & MASK64
@@ -30,9 +38,9 @@ def apply_sbox64(x: int, sbox) -> int:
 
 def mixword(ml: int, mr: int, b1: int, b2: int) -> int:
     # A = L^{2b1+b2} ^ L^{b1+2b2} ^ L^{2b1+2b2}
-    # B = I ^ L^{b1+b2} ^ L^{b1+2b2} ^ L^{2b1+2b2}
+    # B = I ^ L^{b1+b2} ^ L^{2b1+b2} ^ L^{2b1+2b2}
     a_part = rotl64(ml, 2*b1 + b2) ^ rotl64(ml, b1 + 2*b2) ^ rotl64(ml, 2*b1 + 2*b2)
-    b_part = mr ^ rotl64(mr, b1 + b2) ^ rotl64(mr, b1 + 2*b2) ^ rotl64(mr, 2*b1 + 2*b2)
+    b_part = mr ^ rotl64(mr, b1 + b2) ^ rotl64(mr, 2*b1 + b2) ^ rotl64(mr, 2*b1 + 2*b2)
     return (a_part ^ b_part) & MASK64
 
 def G_func(k: int) -> int:
@@ -52,10 +60,10 @@ def G_func(k: int) -> int:
     nw4 = rotl16(w2, 1)
     return (nw1 << 48) | (nw2 << 32) | (nw3 << 16) | nw4
 
-def key_schedule_128(k0: int, k1: int, rounds: int = 20, rc0: int = 0x0000000000000001):
+def key_schedule_128(k0: int, k1: int, rounds: int = 20, rc0: int = RC128):
     K = [k0 & MASK64, k1 & MASK64]
     for j in range(rounds):
-        rc_j = rotl64(rc0, j)
+        rc_j = round_constant(rc0, j)
         kj2 = G_func(G_func(K[j+1])) ^ K[j] ^ rc_j
         K.append(kj2 & MASK64)
     # Round t (0 <= t < rounds) uses (lo_t, hi_t) = (K[t], K[t+1])
@@ -89,16 +97,16 @@ def round_dec(L_next: int, R_next: int, lo: int, hi: int, rc: int, b1: int, b2: 
     R = (L_next ^ lo ^ mixword(ml, mr, b1, b2)) & MASK64
     return L, R
 
-def encrypt_128(L: int, R: int, k0: int, k1: int, rounds: int = 20, order: str = "fig", rc0: int = 1):
+def encrypt_128(L: int, R: int, k0: int, k1: int, rounds: int = 20, order: str = "fig", rc0: int = RC128):
     K = key_schedule_128(k0, k1, rounds, rc0)
     for t in range(rounds):
-        L, R = round_enc(L, R, K[t], K[t+1], rotl64(rc0, t), 3, 19, order)
+        L, R = round_enc(L, R, K[t], K[t+1], round_constant(rc0, t), 3, 19, order)
     return L, R
 
-def decrypt_128(L: int, R: int, k0: int, k1: int, rounds: int = 20, order: str = "fig", rc0: int = 1):
+def decrypt_128(L: int, R: int, k0: int, k1: int, rounds: int = 20, order: str = "fig", rc0: int = RC128):
     K = key_schedule_128(k0, k1, rounds, rc0)
     for t in range(rounds - 1, -1, -1):
-        L, R = round_dec(L, R, K[t], K[t+1], rotl64(rc0, t), 3, 19, order)
+        L, R = round_dec(L, R, K[t], K[t+1], round_constant(rc0, t), 3, 19, order)
     return L, R
 
 def gf2_rank(M: np.ndarray) -> int:
@@ -196,5 +204,5 @@ if __name__ == "__main__":
     # Check A and B matrices for (3,19) and (5,19)
     for b1, b2 in [(3, 19), (5, 19)]:
         MA = build_mat64(lambda x: rotl64(x, 2*b1+b2) ^ rotl64(x, b1+2*b2) ^ rotl64(x, 2*b1+2*b2))
-        MB = build_mat64(lambda x: x ^ rotl64(x, b1+b2) ^ rotl64(x, b1+2*b2) ^ rotl64(x, 2*b1+2*b2))
+        MB = build_mat64(lambda x: x ^ rotl64(x, b1+b2) ^ rotl64(x, 2*b1 + b2) ^ rotl64(x, 2*b1+2*b2))
         print(f"MixWord ({b1},{b2}): rank(A)={gf2_rank(MA)}, rank(B)={gf2_rank(MB)}, rank(A^B)={gf2_rank((MA^MB)%2)}")

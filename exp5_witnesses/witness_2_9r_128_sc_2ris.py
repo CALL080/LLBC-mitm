@@ -1,20 +1,6 @@
 #!/usr/bin/env python3
-"""
-Witness 2 (System A): End-to-End Reduced-Key-Space Live Key Recovery
-Target: LLBC-128-128 (b1=3, b2=19, fig order), 9-Round Splice-and-Cut + Sym 2R-IS@(0,1)
-  - Active MITM subspace: d_R = 3 (K_R in span of bR=[9,10,11] at round 2, K_3=0),
-                          d_B = 5 (K_B with K_9=0, nullspace of C_R6_y + IS constraints)
-  - Match bit: y = 4 (L_5[4] ^ K_6[4] ^ RC_5[4] == R_6[4]), m = 1 bit per IS instance.
-  - Using k = 2 independent (c1, c2) IS instances -> 2-bit MITM tag (expected 75% wrong-key filter).
-  - Reduced-Key-Space Setup (FULL 128-bit cipher, NO cipher-size reduction):
-      Fixed bits   : 120 bits (K_G outside V_R + V_B)
-      Guessed bits :   8 bits (d_R = 3 bits of K_R + d_B = 5 bits of K_B; 2^8 = 256 candidates)
-  - Data Budget (per fixed K_G, k=2):
-      Strictly D = k * 2^{d_R} = 2 * 8 = 16 chosen plaintexts (L0(K_R), R0(K_R)).
-      Oracle is LOCKED immediately after collecting D = 16 pairs; all surviving
-      MITM candidates are verified strictly against pairs already in D (0 extra oracle calls).
-  - Runs 20 random master keys + 20 Null-control trials (wrong K_G).
-"""
+"""Table 6 W2. Replay the m=2 configuration from exp1b_fig_10r_push with Eq. (5)."""
+
 import json
 import os
 import random
@@ -29,6 +15,7 @@ for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import MASK64, S1, S2, rotl64, apply_sbox64, key_schedule_128, round_enc, round_dec, encrypt_128
 from referee_llbc import build_ks128_matrices, gf2_rank, gf2_nullspace, mat_A, mat_B, build_linear_mat64
 
@@ -46,7 +33,7 @@ class LockedOracle128:
         if self.locked:
             raise RuntimeError("Oracle queried after lock! Verification must use only D.")
         self.query_count += 1
-        return encrypt_128(L, R, self._k0, self._k1, self._rounds, self._order, rc0=1)
+        return encrypt_128(L, R, self._k0, self._k1, self._rounds, self._order, rc0=RC128)
 
     def lock(self):
         self.locked = True
@@ -108,18 +95,20 @@ def build_9r_sym01_fig_params():
     P1 = (P128[1] @ B_map) % 2
     P7 = (P128[7] @ B_map) % 2
 
-    y = 4
-    need_L6 = {b for j in mw_L_nibs[y] for b in nib_L[j]}
-    need_T6 = {b for j in mw_T_nibs[y] for b in nib_T[j]}
-    zero_k8_nibs = {j for z in (need_L6 | need_T6) for j in mw_T_nibs[z]}
-    zero_k8_bits = sorted({b for j in zero_k8_nibs for b in nib_T[j]})
-    C_R6_y = np.vstack([np.eye(64, dtype=np.uint8)[b] for b in zero_k8_bits] + [P7[z, :] for z in sorted(need_T6)]) % 2
+    ys = [45,46]
+    C_list = []
+    for y in ys:
+        need_L6 = {b for j in mw_L_nibs[y] for b in nib_L[j]}
+        need_T6 = {b for j in mw_T_nibs[y] for b in nib_T[j]}
+        zero_k8_bits = sorted({b for j in {j for z in (need_L6 | need_T6) for j in mw_T_nibs[z]} for b in nib_T[j]})
+        C_list.append(np.vstack([np.eye(64, dtype=np.uint8)[b] for b in zero_k8_bits] + [P7[z, :] for z in sorted(need_T6)]) % 2)
     kb_1_zero_bits = sorted({bit for j in n2_all for bit in nib_T[j]})
-    C_all = np.vstack([C_R6_y, P0[bits_jR, :], P1[kb_1_zero_bits, :]]) % 2
+    C_all = np.vstack(C_list + [P0[bits_jR, :], P1[kb_1_zero_bits, :]]) % 2
     ns_B = gf2_nullspace(C_all)
     V_B = (B_map @ ns_B) % 2
-    assert V_R.shape[1] == 3 and V_B.shape[1] == 5
-    assert gf2_rank(np.hstack([V_R, V_B])) == 8
+    y = ys[0]
+    assert V_R.shape[1] == 3 and V_B.shape[1] == 1
+    assert gf2_rank(np.hstack([V_R, V_B])) == 4
 
     return {
         "V_R": V_R, "V_B": V_B, "y": y, "jR": jR, "n2_all": n2_all,
@@ -134,7 +123,7 @@ def make_is01_L0R0(KG, KR, c1, c2, p):
     g_R = apply_sbox64(rotl64(c2 ^ KR[2], 3), S1) & p["mask_jR"]
     Mf_g = apply_M_fig(g_R, "fwd")
     h2_R = apply_sbox64(rotl64(c1 ^ KR[1] ^ Mf_g, 19), S2) & p["mask_n2"]
-    L0 = (c1 ^ KG[1] ^ Mf_g ^ 1) & MASK64
+    L0 = (c1 ^ KG[1] ^ Mf_g ^ RC128) & MASK64
     R0 = (c2 ^ KG[0] ^ KR[0] ^ KR[2]
           ^ apply_M_fig(apply_sbox64(rotl64(L0, 3), S1), "fwd")
           ^ apply_M_fig(h2_R, "bwd")) & MASK64
@@ -146,7 +135,7 @@ def make_is01_L2R2(KG, KB, c1, c2, p):
     Mb_h1 = apply_M_fig(h1_B, "bwd")
     L1_B = c2 ^ KB[0] ^ Mb_h1
     f1_B = apply_sbox64(rotl64(L1_B, 3), S1) & p["mask_not_jR"]
-    T1 = (L1_B ^ KG[2] ^ KB[2] ^ rotl64(1, 1)) & MASK64
+    T1 = (L1_B ^ KG[2] ^ KB[2] ^ round_constant(RC128, 1)) & MASK64
     L2 = (c1 ^ KG[1]
           ^ apply_M_fig(f1_B, "fwd")
           ^ apply_M_fig(apply_sbox64(rotl64(T1, 19), S2), "bwd")) & MASK64
@@ -175,9 +164,9 @@ def run_trial(params, rng, k_is=2, wrong_kg_null=False):
     # Attacker's K_G (exact for real run; 1-bit flipped for Null control)
     k0_G_atk = k0_G ^ (1 if wrong_kg_null else 0)
     k1_G_atk = k1_G
-    KG = key_schedule_128(k0_G_atk, k1_G_atk, 9, rc0=1)
+    KG = key_schedule_128(k0_G_atk, k1_G_atk, 9, rc0=RC128)
 
-    # Precompute all 8 K_R schedules and 32 K_B schedules (rc0=0, linear)
+    # Precompute all 8 K_R schedules and 2 K_B schedules (d_R=3, d_B=1; rc0=0, linear)
     KR_list = [key_schedule_128(*make_k_from_V(V_R, cr), 9, rc0=0) for cr in range(1 << d_R)]
     KB_list = [key_schedule_128(*make_k_from_V(V_B, cb), 9, rc0=0) for cb in range(1 << d_B)]
     KR_keys = [make_k_from_V(V_R, cr) for cr in range(1 << d_R)]
@@ -185,7 +174,7 @@ def run_trial(params, rng, k_is=2, wrong_kg_null=False):
 
     # k = 2 independent (c1, c2) choices (data-reduced form with 2 distinct offsets)
     c_pairs = [
-        (KG[1] ^ 1 ^ (0 if i == 0 else (1 << 40)), KG[0] ^ (0 if i == 0 else (1 << 40)))
+        (KG[1] ^ RC128 ^ (0 if i == 0 else (1 << 40)), KG[0] ^ (0 if i == 0 else (1 << 40)))
         for i in range(k_is)
     ]
 
@@ -200,18 +189,18 @@ def run_trial(params, rng, k_is=2, wrong_kg_null=False):
     oracle.lock()
     assert oracle.query_count == k_is * (1 << d_R)
 
-    # Phase 2: Forward MITM table over 2^{d_B} = 32 candidates of K_B
+    # Phase 2: Forward MITM table over 2^{d_B} = 2 candidates of K_B
     fwd_table = {}
-    rc5 = rotl64(1, 5)
+    rc5 = round_constant(RC128, 5)
     for cb in range(1 << d_B):
         KB = KB_list[cb]
         tag = 0
         for i, (c1, c2) in enumerate(c_pairs):
             L, R = make_is01_L2R2(KG, KB, c1, c2, params)
             for t in range(2, 5):
-                L, R = round_enc(L, R, KG[t] ^ KB[t], KG[t + 1] ^ KB[t + 1], rotl64(1, t), 3, 19, "fig")
-            bit = ((L ^ KG[6] ^ KB[6] ^ rc5) >> y) & 1
-            tag |= (bit << i)
+                L, R = round_enc(L, R, KG[t] ^ KB[t], KG[t + 1] ^ KB[t + 1], round_constant(RC128, t), 3, 19, "fig")
+            bit = ((L ^ KG[6] ^ KB[6] ^ rc5) >> y) & 3
+            tag |= (bit << (2*i))
         fwd_table.setdefault(tag, []).append(cb)
 
     # Phase 3: Backward MITM probe over 2^{d_R} = 8 candidates of K_R
@@ -227,9 +216,9 @@ def run_trial(params, rng, k_is=2, wrong_kg_null=False):
             _, (L9, R9) = collected_PC[(i, cr)]
             L, R = L9, R9
             for t in range(8, 5, -1):
-                L, R = round_dec(L, R, KG[t] ^ KR[t], KG[t + 1] ^ KR[t + 1], rotl64(1, t), 3, 19, "fig")
-            bit = ((R ^ KR[6]) >> y) & 1
-            tag |= (bit << i)
+                L, R = round_dec(L, R, KG[t] ^ KR[t], KG[t + 1] ^ KR[t + 1], round_constant(RC128, t), 3, 19, "fig")
+            bit = ((R ^ KR[6]) >> y) & 3
+            tag |= (bit << (2*i))
         if tag in fwd_table:
             for cb in fwd_table[tag]:
                 total_mitm_survivors += 1
@@ -242,9 +231,9 @@ def run_trial(params, rng, k_is=2, wrong_kg_null=False):
                 ck0 = k0_G_atk ^ KR_keys[cr][0] ^ KB_keys[cb][0]
                 ck1 = k1_G_atk ^ KR_keys[cr][1] ^ KB_keys[cb][1]
                 P0, C0 = collected_PC[(0, cr)]
-                if encrypt_128(P0[0], P0[1], ck0, ck1, 9, "fig", 1) == C0:
+                if encrypt_128(P0[0], P0[1], ck0, ck1, 9, "fig", RC128) == C0:
                     P1, C1 = collected_PC[(1, cr)]
-                    if encrypt_128(P1[0], P1[1], ck0, ck1, 9, "fig", 1) == C1:
+                    if encrypt_128(P1[0], P1[1], ck0, ck1, 9, "fig", RC128) == C1:
                         recovered_keys.append((ck0, ck1))
 
     assert oracle.query_count == k_is * (1 << d_R)
@@ -264,7 +253,7 @@ def main():
     rng = random.Random(2026121502)
     n_keys = 20
 
-    print("=== WITNESS 2: LLBC-128-128 (fig) 9R Splice-and-Cut + Sym 2R-IS@(0,1) (k=2, d_R=3, d_B=5) ===")
+    print("=== WITNESS 2: LLBC-128-128 (fig) 9R Splice-and-Cut + Sym 2R-IS@(0,1) (k=2, d_R=3, d_B=1) ===")
     results = []
     for idx in range(n_keys):
         res = run_trial(params, rng, k_is=2, wrong_kg_null=False)
@@ -275,24 +264,24 @@ def main():
     true_mitm = sum(1 for r in results if r["true_mitm_matched"])
     exact_rec = sum(1 for r in results if r["exact_unique_recovery"])
     tot_false_surv = sum(r["false_mitm_survivors"] for r in results)
-    tot_false_tested = n_keys * 255
+    tot_false_tested = n_keys * 15
     false_pass_rate = tot_false_surv / tot_false_tested
     false_filter_rate = 1.0 - false_pass_rate
 
     null_rec = sum(r["num_recovered"] for r in null_results)
-    null_pass_rate = sum(r["total_mitm_survivors"] for r in null_results) / (n_keys * 256)
+    null_pass_rate = sum(r["total_mitm_survivors"] for r in null_results) / (n_keys * 16)
 
     summary = {
         "witness": "Witness 2 (System A): LLBC-128-128 (fig) 9R Splice-and-Cut + Sym 2R-IS@(0,1)",
         "cipher": "LLBC-128-128 (3,19) fig (FULL 128-bit block, 128-bit key)",
         "rounds": 9,
         "k_is_instances": 2,
-        "match_bit": "L_5[4] ^ K_6[4] ^ RC_5[4] == R_6[4]",
+        "match_bit": "L_5[45:47] ^ K_6[45:47] ^ RC_5[45:47] == R_6[45:47]",
         "reduced_key_space_disclosure": {
-            "fixed_bits": 120,
-            "guessed_bits": 8,
-            "guessed_split": {"d_R": 3, "d_B": 5},
-            "search_space_size": 256,
+            "fixed_bits": 124,
+            "guessed_bits": 4,
+            "guessed_split": {"d_R": 3, "d_B": 1},
+            "search_space_size": 16,
         },
         "data_D_per_fixed_KG": 16,
         "verification_pairs_strictly_from_D": True,
@@ -304,12 +293,12 @@ def main():
         "false_candidates_tested": tot_false_tested,
         "empirical_false_pass_rate": round(false_pass_rate, 6),
         "empirical_false_filter_rate": round(false_filter_rate, 6),
-        "theoretical_false_filter_rate": 0.75,
+        "theoretical_false_filter_rate": 0.9375,
         "null_control": {
             "trials": n_keys,
             "false_full_recoveries": null_rec,
             "empirical_mitm_pass_rate": round(null_pass_rate, 6),
-            "expected_mitm_pass_rate": 0.25,
+            "expected_mitm_pass_rate": 0.0625,
         },
         "elapsed_sec": round(elapsed, 2),
     }
@@ -318,10 +307,10 @@ def main():
     with open(out_path, "w") as f:
         json.dump(summary, f, indent=2)
 
-    print(f"  True-key MITM matches   : {true_mitm}/{n_keys} (100.0%)")
-    print(f"  Exact unique recoveries : {exact_rec}/{n_keys} (100.0%)")
-    print(f"  False-candidate filter  : {100*false_filter_rate:.2f}% filtered ({tot_false_surv}/{tot_false_tested} survived, exp 75.00% filtered / 25.00% survived)")
-    print(f"  Null control (wrong K_G): {null_rec}/{n_keys} full recoveries, {100*null_pass_rate:.2f}% MITM pass rate (exp 25.00%)")
+    print(f"  True-key MITM matches   : {true_mitm}/{n_keys}")
+    print(f"  Exact unique recoveries : {exact_rec}/{n_keys}")
+    print(f"  False-candidate filter  : {100*false_filter_rate:.2f}% filtered ({tot_false_surv}/{tot_false_tested} survived, exp 93.75% filtered / 6.25% survived)")
+    print(f"  Null control (wrong K_G): {null_rec}/{n_keys} full recoveries, {100*null_pass_rate:.2f}% MITM pass rate (exp 6.25%)")
     print(f"  Elapsed: {elapsed:.2f}s")
     assert true_mitm == n_keys and exact_rec == n_keys and null_rec == 0
 

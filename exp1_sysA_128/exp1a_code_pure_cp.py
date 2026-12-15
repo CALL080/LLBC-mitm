@@ -25,6 +25,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256, round_constant
 from referee_llbc import (
     S1, S2, M64, rol64, sbox64, mat_A, mat_B, enc_round, dec_round,
     ks_128, enc_128, dec_128, build_linear_mat64, gf2_rank, gf2_nullspace,
@@ -245,8 +246,8 @@ def verify_8r_1ris0_cp(order, ys, dr_use, db_use, trials=2000):
         kRa, kBa = mk(V_R, cRa), mk(V_B, cBa)
         kT = (kG[0] ^ kB[0] ^ kR[0], kG[1] ^ kB[1] ^ kR[1])
 
-        KT = ks_128(*kT, 8, 1)
-        KG = ks_128(*kG, 8, 1)
+        KT = ks_128(*kT, 8, RC128)
+        KG = ks_128(*kG, 8, RC128)
         KR = ks_128(*kR, 8, 0)
         KB = ks_128(*kB, 8, 0)
         KRa = ks_128(*kRa, 8, 0)
@@ -255,7 +256,7 @@ def verify_8r_1ris0_cp(order, ys, dr_use, db_use, trials=2000):
         # Data-independent constants: c1 = 0, c2 = KG[0] => (L0, R0) depends ONLY on KR!
         c1 = 0
         c2 = KG[0]
-        rc0 = rol64(1, 0)
+        rc0 = round_constant(RC128, 0)
         def make_is0(KRs, KBs):
             L0 = (c1 ^ KRs[1]) & M64
             R0 = (c2 ^ KG[0] ^ KRs[0] ^ apply_M(sbox64(rol64(L0, b1), S1), b1, b2, order, "fwd")) & M64
@@ -269,19 +270,19 @@ def verify_8r_1ris0_cp(order, ys, dr_use, db_use, trials=2000):
         if (tL, tR) != (L1, R1): is_fail += 1
 
         # Pure CP Oracle encryption (8R)
-        L8, R8 = enc_128(L0, R0, KT, 8, b1, b2, order, 1)
+        L8, R8 = enc_128(L0, R0, KT, 8, b1, b2, order, RC128)
 
         def fwd_v(KBs, KRs):
             L, R = L1, R1
             for t in range(1, 4):
-                L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
-            T4 = (L ^ KG[5] ^ KBs[5] ^ rol64(1, 4)) & M64
+                L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
+            T4 = (L ^ KG[5] ^ KBs[5] ^ round_constant(RC128, 4)) & M64
             return tuple((T4 >> y) & 1 for y in ys)
 
         def bwd_v(KRs, KBs):
             L, R = L8, R8
             for t in range(7, 4, -1):
-                L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
+                L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
             val = (R ^ KRs[5]) & M64
             return tuple((val >> y) & 1 for y in ys)
 
@@ -293,10 +294,10 @@ def verify_8r_1ris0_cp(order, ys, dr_use, db_use, trials=2000):
 
         # Null control with wrong K_R
         (L0w, R0w), _ = make_is0(KRa, zero_s)
-        L8w, R8w = enc_128(L0w, R0w, KT, 8, b1, b2, order, 1)
+        L8w, R8w = enc_128(L0w, R0w, KT, 8, b1, b2, order, RC128)
         Lw, Rw = L8w, R8w
         for t in range(7, 4, -1):
-            Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], rol64(1, t), b1, b2, order)
+            Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], round_constant(RC128, t), b1, b2, order)
         Bw = tuple((((Rw ^ KRa[5]) & M64) >> y) & 1 for y in ys)
         if F0 == Bw: null_ok += 1
 

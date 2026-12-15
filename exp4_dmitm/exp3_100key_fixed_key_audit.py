@@ -23,6 +23,7 @@ for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
         sys.path.insert(0, _p)
 
 import numpy as np
+from llbc_core import RC128, RC256, round_constant
 from llbc_core import S1, S2, MASK64, rotl64, mixword, key_schedule_128, round_enc
 from verify_all_256 import make_H_completions, key_schedule_256
 
@@ -47,13 +48,14 @@ def apply_sbox64_np(x, sbox_np):
 
 def mixword_np(ml, mr, b1, b2):
     a_part = rotl64_np(ml, 2*b1 + b2) ^ rotl64_np(ml, b1 + 2*b2) ^ rotl64_np(ml, 2*b1 + 2*b2)
-    b_part = mr ^ rotl64_np(mr, b1 + b2) ^ rotl64_np(mr, b1 + 2*b2) ^ rotl64_np(mr, 2*b1 + 2*b2)
+    b_part = mr ^ rotl64_np(mr, b1 + b2) ^ rotl64_np(mr, 2*b1 + b2) ^ rotl64_np(mr, 2*b1 + 2*b2)
     return a_part ^ b_part
 
-def enc_3r_np(L, R, subkeys, b1, b2, order, rc0=1):
+def enc_3r_np(L, R, subkeys, b1, b2, order, rc0=None):
+    if rc0 is None: rc0 = RC128 if b1 == 3 else RC256
     for t in range(3):
         lo, hi = np.uint64(subkeys[t][0]), np.uint64(subkeys[t][1])
-        rc = np.uint64(rotl64(rc0, t))
+        rc = np.uint64(round_constant(rc0, t))
         T = L ^ hi ^ rc
         if order == "fig":
             ml = apply_sbox64_np(rotl64_np(T, b2), S2_NP)

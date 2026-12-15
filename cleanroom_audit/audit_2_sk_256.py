@@ -10,6 +10,7 @@ Strictly imports ONLY cleanroom_llbc.py (zero explorer imports).
 """
 
 import json
+import os
 import math
 import random
 import cleanroom_llbc as cl
@@ -473,6 +474,7 @@ if __name__ == "__main__":
         print(f"  Clean-room exact bit-level: df={df_clean}, db={lv['db_clean_bit']} (LS:{lv['db_clean_ls']}), in_W={lv['in_W_clean_bit']}, D={D_clean}")
         print(f"    -> Clean-room T_full (EA) = 2^{cost_clean['corrected_T_full_early_abort']}, T_GE/Sbox (EA) = 2^{cost_clean['corrected_T_GE_Sbox_part_early_abort']}")
 
-    with open("audit_2_results.json", "w") as f:
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_2_results.json")
+    with open(out_path, "w") as f:
         json.dump(out, f, indent=2)
-    print("\nSaved audit_2_results.json")
+    print(f"\nSaved {out_path}")

@@ -18,6 +18,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256
 from dsmitm_live_verify import (
     U64, MASK64, rotl64, round_enc, make_H_completions, build_deps, mask_from_nibs,
     make_dx_array, bits_to_seq_bytes, v_mw_s1_part, v_mw_partial_s1, v_mw_partial_s2,
@@ -58,13 +59,13 @@ def main():
                 # Build valid delta-set at input of 5R distinguisher (simple direct check on r_out)
                 L0 = U64(rng.getrandbits(64)) ^ dx_arr
                 R0 = np.full(256, U64(rng.getrandbits(64)), dtype=np.uint64)
-                st = v_enc_full(L0, R0, sk, b1, b2, order, 1)
+                st = v_enc_full(L0, R0, sk, b1, b2, order, RC128 if variant == "128-128" else RC256)
                 r_out = int(split.split("+")[2])
                 true_seq = bits_to_seq_bytes((st[total_r - r_out][1] >> U64(y)) & U64(1))
                 if r_out == 2:
-                    dec_wrong = v_partial_dec_rout2(st[total_r][0], st[total_r][1], y, variant, det["out_info"], sk_wrong, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, 1)
+                    dec_wrong = v_partial_dec_rout2(st[total_r][0], st[total_r][1], y, variant, det["out_info"], sk_wrong, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, RC128 if variant == "128-128" else RC256)
                 else:
-                    dec_wrong = v_partial_dec_rout3(st[total_r][0], st[total_r][1], y, variant, det["out_info"], sk_wrong, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, 1)
+                    dec_wrong = v_partial_dec_rout3(st[total_r][0], st[total_r][1], y, variant, det["out_info"], sk_wrong, total_r, b1, b2, order, s1_nib_bits, s2_nib_bits, RC128 if variant == "128-128" else RC256)
                 if dec_wrong == true_seq:
                     null_hits += 1
             res_k[f"{total_r}R_{split}_wrong_key_null"] = f"{null_hits}/{N_TRIALS}"
@@ -79,3 +80,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

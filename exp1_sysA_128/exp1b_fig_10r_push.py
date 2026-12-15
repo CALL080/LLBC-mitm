@@ -22,6 +22,7 @@ _REPO_ROOT = _THIS_DIR.parent
 for _p in (str(_THIS_DIR), str(_REPO_ROOT / "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llbc_core import RC128, RC256, round_constant
 from referee_llbc import (
     S1, S2, M64, rol64, sbox64, mat_A, mat_B, enc_round, dec_round,
     ks_128, enc_128, dec_128, build_linear_mat64, gf2_rank, gf2_nullspace,
@@ -196,7 +197,7 @@ def test_parity_elimination_10r():
     rng = random.Random(777)
     states = [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(32)]
     kG = (rng.getrandbits(64), rng.getrandbits(64))
-    KG = ks_128(*kG, 10, 1)
+    KG = ks_128(*kG, 10, RC128)
 
     par_L4_aff = 0
     par_L5_aff = 0
@@ -211,8 +212,8 @@ def test_parity_elimination_10r():
             L0a, R0a = L2, R2
             L0b, R0b = L2, R2
             for t in range(2, 6):
-                L0a, R0a = enc_round(L0a, R0a, KG[t], KG[t+1], rol64(1, t), b1, b2, order)
-                L0b, R0b = enc_round(L0b, R0b, KG[t]^KR[t], KG[t+1]^KR[t+1], rol64(1, t), b1, b2, order)
+                L0a, R0a = enc_round(L0a, R0a, KG[t], KG[t+1], round_constant(RC128, t), b1, b2, order)
+                L0b, R0b = enc_round(L0b, R0b, KG[t]^KR[t], KG[t+1]^KR[t+1], round_constant(RC128, t), b1, b2, order)
                 if t == 3: d4.add((L0a ^ L0b).bit_count() & 1)
                 if t == 4: d5.add((L0a ^ L0b).bit_count() & 1)
                 if t == 5: d6.add((L0a ^ L0b).bit_count() & 1)
@@ -235,8 +236,8 @@ def test_parity_elimination_10r():
             La, Ra = L10, R10
             Lb, Rb = L10, R10
             for t in range(9, 5, -1):
-                La, Ra = dec_round(La, Ra, KG[t], KG[t+1], rol64(1, t), b1, b2, order)
-                Lb, Rb = dec_round(Lb, Rb, KG[t]^KB[t], KG[t+1]^KB[t+1], rol64(1, t), b1, b2, order)
+                La, Ra = dec_round(La, Ra, KG[t], KG[t+1], round_constant(RC128, t), b1, b2, order)
+                Lb, Rb = dec_round(Lb, Rb, KG[t]^KB[t], KG[t+1]^KB[t+1], round_constant(RC128, t), b1, b2, order)
                 if t == 8: d8.add((Ra ^ Rb).bit_count() & 1)
                 if t == 7: d7.add((Ra ^ Rb).bit_count() & 1)
                 if t == 6: d6.add((Ra ^ Rb).bit_count() & 1)
@@ -255,8 +256,8 @@ def test_parity_elimination_10r():
             La, Ra = L10, R10
             Lb, Rb = L10, R10
             for t in range(9, 5, -1):
-                La, Ra = dec_round(La, Ra, KG[t], KG[t+1], rol64(1, t), b1, b2, "code")
-                Lb, Rb = dec_round(Lb, Rb, KG[t]^KB[t], KG[t+1]^KB[t+1], rol64(1, t), b1, b2, "code")
+                La, Ra = dec_round(La, Ra, KG[t], KG[t+1], round_constant(RC128, t), b1, b2, "code")
+                Lb, Rb = dec_round(Lb, Rb, KG[t]^KB[t], KG[t+1]^KB[t+1], round_constant(RC128, t), b1, b2, "code")
                 if t == 8: d8.add((Ra ^ Rb).bit_count() & 1)
                 if t == 7: d7.add((Ra ^ Rb).bit_count() & 1)
                 if t == 6: d6.add((Ra ^ Rb).bit_count() & 1)
@@ -490,8 +491,8 @@ def live_verify_9r_fig_cp(cfg, trials=2000):
     mask_n2 = nib_mask(n2_all)
     mask_not_n2 = M64 ^ mask_n2
 
-    def make_is01(KG, KB, KR, c1, c2, rc0=1):
-        rc_0, rc_1 = rol64(rc0, 0), rol64(rc0, 1)
+    def make_is01(KG, KB, KR, c1, c2, rc0=RC128):
+        rc_0, rc_1 = round_constant(rc0, 0), round_constant(rc0, 1)
         g_R = sbox64(rol64(c2 ^ KR[2], b1), S1) & mask_jR
         Mf_g = apply_M(g_R, b1, b2, order, "fwd")
         h2_R = sbox64(rol64(c1 ^ KR[1] ^ Mf_g, b2), S2) & mask_n2
@@ -522,33 +523,33 @@ def live_verify_9r_fig_cp(cfg, trials=2000):
         kBa, kRa = mk(V_B, cBa), mk(V_R, cRa)
         kT = (kG[0]^kB[0]^kR[0], kG[1]^kB[1]^kR[1])
 
-        KT = ks_128(*kT, 9, 1)
-        KG = ks_128(*kG, 9, 1)
+        KT = ks_128(*kT, 9, RC128)
+        KG = ks_128(*kG, 9, RC128)
         KB = ks_128(*kB, 9, 0)
         KR = ks_128(*kR, 9, 0)
         KBa = ks_128(*kBa, 9, 0)
         KRa = ks_128(*kRa, 9, 0)
 
-        c1 = KG[1] ^ rol64(1, 0)
+        c1 = KG[1] ^ round_constant(RC128, 0)
         c2 = KG[0]
-        (L0, R0), (L2, R2) = make_is01(KG, KB, KR, c1, c2, 1)
-        tL, tR = enc_round(L0, R0, KT[0], KT[1], rol64(1, 0), b1, b2, order)
-        tL, tR = enc_round(tL, tR, KT[1], KT[2], rol64(1, 1), b1, b2, order)
+        (L0, R0), (L2, R2) = make_is01(KG, KB, KR, c1, c2, RC128)
+        tL, tR = enc_round(L0, R0, KT[0], KT[1], round_constant(RC128, 0), b1, b2, order)
+        tL, tR = enc_round(tL, tR, KT[1], KT[2], round_constant(RC128, 1), b1, b2, order)
         if (tL, tR) != (L2, R2): is_fail += 1
 
-        L9, R9 = enc_128(L0, R0, KT, 9, b1, b2, order, 1)
+        L9, R9 = enc_128(L0, R0, KT, 9, b1, b2, order, RC128)
 
         def fwd_v(KBs, KRs):
             L, R = L2, R2
             for t in range(2, 5):
-                L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
-            val = (L ^ rol64(1, 5)) & M64
+                L, R = enc_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
+            val = (L ^ round_constant(RC128, 5)) & M64
             return tuple((val >> y) & 1 for y in ys)
 
         def bwd_v(KRs, KBs):
             L, R = L9, R9
             for t in range(8, 5, -1):
-                L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], rol64(1, t), b1, b2, order)
+                L, R = dec_round(L, R, KG[t]^KBs[t]^KRs[t], KG[t+1]^KBs[t+1]^KRs[t+1], round_constant(RC128, t), b1, b2, order)
             val = (R ^ KG[6] ^ KBs[6] ^ KRs[6]) & M64
             return tuple((val >> y) & 1 for y in ys)
 
@@ -558,11 +559,11 @@ def live_verify_9r_fig_cp(cfg, trials=2000):
         if not (B0 == bwd_v(KR, KB) == bwd_v(KR, KBa)): bwd_fail += 1
         if F0 == B0: true_ok += 1
 
-        (L0w, R0w), _ = make_is01(KG, zero_s, KRa, c1, c2, 1)
-        L9w, R9w = enc_128(L0w, R0w, KT, 9, b1, b2, order, 1)
+        (L0w, R0w), _ = make_is01(KG, zero_s, KRa, c1, c2, RC128)
+        L9w, R9w = enc_128(L0w, R0w, KT, 9, b1, b2, order, RC128)
         Lw, Rw = L9w, R9w
         for t in range(8, 5, -1):
-            Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], rol64(1, t), b1, b2, order)
+            Lw, Rw = dec_round(Lw, Rw, KG[t]^KRa[t], KG[t+1]^KRa[t+1], round_constant(RC128, t), b1, b2, order)
         Bw = tuple((((Rw ^ KG[6] ^ KRa[6]) & M64) >> y) & 1 for y in ys)
         if F0 == Bw: null_ok += 1
 

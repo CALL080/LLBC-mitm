@@ -98,7 +98,7 @@ def build_cnf_from_state(rem_rounds, order, init_dL, init_dR, bound, max_kout_ni
             terms = [
                 dL[t+1][i], dR[t][i],
                 ml[(i-29)%64], ml[(i-43)%64], ml[(i-48)%64],
-                mr[i], mr[(i-24)%64], mr[(i-43)%64], mr[(i-48)%64],
+                mr[i], mr[(i-24)%64], mr[(i - 29)%64], mr[(i-48)%64],
             ]
             add_xor_zero(terms)
 
