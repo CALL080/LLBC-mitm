@@ -3,7 +3,7 @@
 One-command clean-room reproducibility runner for LLBC Single-Key MITM & +0 GE Repair (True Eq. 5).
 Runs spec verification, all 4 clean-room audits + unified compiler, all 4 live witnesses
 (with Witness 4 targeting the surviving 10R code collapse-free Diff-MITM), unified three-metric
-cost units, +0 GE repair evaluation, and live System A / DS-MITM verifications.
+cost units, +0 GE repair evaluation (including 5R DS-MITM absorption), and live System A / DS-MITM verifications.
 Fails immediately (non-zero exit) if any step fails.
 """
 import os
@@ -30,7 +30,8 @@ STEPS = [
     ("Witness 2: 9R LLBC-128-128 Splice-and-Cut 2R-IS", "exp5_witnesses/witness_2_9r_128_sc_2ris.py", "."),
     ("Witness 3: 7R LLBC-128-256 H-Independent KP (5 H)", "exp5_witnesses/witness_3_7r_256_kp_5H.py", "."),
     ("Witness 4: 10R LLBC-128-256 Collapse-Free Diff-MITM (5 H)", "exp5_witnesses/witness_4_10r_256_dmitm_5H.py", "."),
-    ("Hardware Repair Evaluation (+0 GE / +0 Depth)", "exp6_repair/exp6_repair_eval.py", "."),
+    ("Zero-Gate-Overhead Wiring Repair Evaluation (+0 GE / +0 Depth)", "exp6_repair/exp6_repair_eval.py", "."),
+    ("Wiring Repair 5R DS-MITM Absorption Evaluation", "exp6_repair/exp6b_repair_dsmitm.py", "."),
     ("Live 8R System A (code) Verification", "exp1_sysA_128/exp1a_verify_8r_and_proof.py", "."),
     ("Live 8R System A (256-bit 2R-PIS) Verification", "exp2_sysA_256/exp2_live_verify.py", "."),
     ("Live 9R DS-MITM Verification", "exp3_dsmitm/dsmitm_live_verify.py", "."),
