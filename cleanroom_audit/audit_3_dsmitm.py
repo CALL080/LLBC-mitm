@@ -612,8 +612,79 @@ def recompute_dsmitm_costs(variant, R, r_in, r_out, P_bits, k_in, k_out, k_on_ef
     }
 
 
+
+
+def eval_6r_wall_cleanroom(variant, order):
+    from itertools import combinations
+    b1, b2 = (3, 19) if variant == "128-128" else (5, 19)
+    s1_d, s2_d = mixword_bit_deps(b1, b2, order)
+    s1_src = [{j // 4 for j in s1_d[y]} for y in range(64)]
+    s2_src = [{j // 4 for j in s2_d[y]} for y in range(64)]
+    s1_nib_bits = [nibs_to_bits({n}, b1) for n in range(16)]
+    s2_nib_bits = [nibs_to_bits({n}, b2) for n in range(16)]
+
+    def min_6r_for_inputs(init_sets):
+        p_raw_min = p_abs_min = 9999
+        for A_in in init_sets:
+            actL = {1: A_in}
+            s1_fwd = {1: bits_to_nibs(actL[1], b1)}
+            s2_fwd = {1: bits_to_nibs(actL[1], b2)}
+            for r in (2, 3, 4):
+                prev_prev = actL[r - 2] if (r - 2) in actL else set()
+                nxt = set(prev_prev)
+                for bit in range(64):
+                    if (s1_src[bit] & s1_fwd[r - 1]) or (s2_src[bit] & s2_fwd[r - 1]):
+                        nxt.add(bit)
+                actL[r] = nxt
+                s1_fwd[r] = bits_to_nibs(nxt, b1)
+                s2_fwd[r] = bits_to_nibs(nxt, b2)
+            for y in range(64):
+                need_bits, need_R = {y}, set()
+                s1_used, s2_used = {}, {}
+                for r in (4, 3, 2, 1):
+                    u1, u2 = set(), set()
+                    for bit in need_bits:
+                        u1 |= (s1_src[bit] & s1_fwd[r])
+                        u2 |= (s2_src[bit] & s2_fwd[r])
+                    s1_used[r], s2_used[r] = u1, u2
+                    prev_need_L = set(need_R)
+                    for n in u1: prev_need_L |= (s1_nib_bits[n] & actL[r])
+                    for n in u2: prev_need_L |= (s2_nib_bits[n] & actL[r])
+                    need_R = need_bits & (actL[r - 1] if (r - 1) in actL else set())
+                    need_bits = prev_need_L
+                raw_nibs = sum(len(s1_used[r]) + len(s2_used[r]) for r in (1, 2, 3, 4))
+                abs_nibs = raw_nibs - len(s2_used[1])
+                p_raw_min = min(p_raw_min, 4 * raw_nibs)
+                p_abs_min = min(p_abs_min, 4 * abs_nibs)
+        return p_raw_min, p_abs_min
+
+    p1_raw, p1_abs = min_6r_for_inputs([{b} for b in range(64)])
+    p4_raw, p4_abs = min_6r_for_inputs([s2_nib_bits[n] for n in range(16)])
+    p8_raw, p8_abs = min_6r_for_inputs([s2_nib_bits[n1] | s2_nib_bits[n2] for n1, n2 in combinations(range(16), 2)])
+    return {"m1_raw": p1_raw, "m1_abs": p1_abs, "m4_S2_raw": p4_raw, "m4_S2_abs": p4_abs,
+            "m8_2S2_raw": p8_raw, "m8_2S2_abs": p8_abs}
+
+def audit_10r_253_ceiling(K_row_128):
+    from itertools import combinations
+    out = {}
+    for variant in ("128-128", "128-256"):
+        seq_limit = 128 if variant == "128-128" else 255
+        for order in ("fig", "code"):
+            min_kon, best_tuple = 9999, None
+            for n1, n2 in combinations(range(16), 2):
+                for y in range(64):
+                    info = analyze_dsmitm_config(variant, order, 2, 5, 3, n1, n2, y, K_row_128)
+                    if info["P_bits_abs"] < seq_limit and info["k_on_eff"] < min_kon:
+                        min_kon = info["k_on_eff"]
+                        best_tuple = (n1, n2, y, info["P_bits_abs"], info["k_in_eff"], info["k_out_eff"], info["k_on_eff"])
+            costs = recompute_dsmitm_costs(variant, 10, 2, 3, best_tuple[3], best_tuple[4], best_tuple[5], best_tuple[6])
+            out[f"{variant}_{order}"] = {"min_k_on_eff": min_kon, "best_tuple": list(best_tuple),
+                                         "min_log2_Ton_round": costs["log2_Ton_ds_norm_round"],
+                                         "min_log2_Ton_trie": costs["log2_Ton_ds_norm_trie"]}
+    return out
+
 if __name__ == "__main__":
-    K_row_128 = build_key_rows_128(12)
+    K_row_128 = build_key_rows_128(14)
 
     # All 12 headline configs requested in the audit prompt:
     configs = [
@@ -655,6 +726,14 @@ if __name__ == "__main__":
               f"k_eff: {info['k_on_eff']} (claim {ckeff}) | "
               f"T_linH={costs['log2_Ttot_norm_linH']} T_nonlinH={costs['log2_Ttot_norm_nonlinH']} (claim {cT})")
 
+    wall_6r = {f"{v}_{o}": eval_6r_wall_cleanroom(v, o) for v in ("128-128", "128-256") for o in ("fig", "code")}
+    ceil_10r = audit_10r_253_ceiling(K_row_128)
+    print("\n=== 6R Wall Clean-Room Lower Bounds ===")
+    for k, v in wall_6r.items(): print(" ", k, v)
+    print("\n=== 10R 2+5+3 F2-Rank Ceiling ===")
+    for k, v in ceil_10r.items(): print(" ", k, v)
+    results["wall_6r"] = wall_6r
+    results["ceiling_10r_253"] = ceil_10r
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_3_results.json")
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)

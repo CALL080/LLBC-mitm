@@ -1,5 +1,5 @@
 """
-Blinded Zero-Import Referee Audit #1: System A (LLBC-128-128, True Eq. 5)
+Blinded Zero-Import Referee Audit #1: System A (LLBC-128-128, published MixWord)
 - 8R code Pure SK-CP (2-bit match ys=[9,10], 1R-IS@(0), d_R=12, d_B=7, k=4, D=2^14, T_full=2^123.21)
 - 9R fig  Pure SK-CP (2-bit match ys=[45,46], 2R-IS@(0,1), d_R=3, d_B=1, k=1, D=2^39, T_full=2^127.81)
 Strictly imports ONLY cleanroom_llbc.py (zero explorer imports).
@@ -146,7 +146,7 @@ def compute_sk_mitm_costs(R, d_R, d_B, m, d_base, part_fwd_rounds, part_bwd_roun
 
 
 def audit_8r_code(K_row, trials=500):
-    print("=== Auditing System A (True Eq. 5): 8R code Pure SK-CP (1R-IS@(0), ys=[9,10]) ===")
+    print("=== Auditing System A (published MixWord): 8R code Pure SK-CP (1R-IS@(0), ys=[9,10]) ===")
     nib_L, nib_T, mw_L_nibs, mw_T_nibs, _, _ = get_mw_nibble_info(3, 19, "code")
     ys = [9, 10]
 
@@ -252,7 +252,7 @@ def audit_8r_code(K_row, trials=500):
 
 
 def audit_9r_fig(K_row, trials=500):
-    print("\n=== Auditing System A (True Eq. 5): 9R fig Pure SK-CP (2R-IS@(0,1), ys=[45,46]) ===")
+    print("\n=== Auditing System A (published MixWord): 9R fig Pure SK-CP (2R-IS@(0,1), ys=[45,46]) ===")
     nib_L, nib_T, mw_L_nibs, mw_T_nibs, fwd_cols, bwd_cols = get_mw_nibble_info(3, 19, "fig")
     ys = [45, 46]
 
@@ -296,7 +296,7 @@ def audit_9r_fig(K_row, trials=500):
     d_B = len(V_B_cand)
     print(f"  V_R (K2 on {bR_list}, jR={jR}): d_R={d_R}, |n2_all|={len(n2_all)}, dim(V_B_cand)={d_B}")
     assert d_B >= 1, f"STRICT CHECK FAILED: dim(V_B_cand)={d_B} < 1 (no unconstrained fallback allowed!)"
-    assert d_B == 1, f"Expected exact True Eq. 5 dim(V_B_cand)=1, got {d_B}"
+    assert d_B == 1, f"Expected exact published MixWord dim(V_B_cand)=1, got {d_B}"
     assert cl.gf2_rank(V_R + V_B_cand) == d_R + d_B, "V_R and V_B_cand must be linearly independent"
     V_B = V_B_cand
 
@@ -411,11 +411,153 @@ def audit_9r_fig(K_row, trials=500):
     }
 
 
+
+
+def _anf_deps_lsb(sbox):
+    out = []
+    for ob in range(4):
+        f = [(sbox[x] >> ob) & 1 for x in range(16)]
+        for i in range(4):
+            for m in range(16):
+                if m & (1 << i): f[m] ^= f[m ^ (1 << i)]
+        nl, lo = set(), set()
+        for m in range(1, 16):
+            if not f[m]: continue
+            bits = [b for b in range(4) if (m >> b) & 1]
+            if len(bits) >= 2: nl.update(bits)
+            else: lo.add(bits[0])
+        lo -= nl
+        out.append((sorted(nl), sorted(lo)))
+    return out
+
+def _s_add(basis, v):
+    while v:
+        p = v.bit_length() - 1
+        if p in basis: v ^= basis[p]
+        else: basis[p] = v; return
+
+def _s_union(b1, b2):
+    out = b1.copy()
+    for v in b2.values(): _s_add(out, v)
+    return out
+
+def audit_7r_code_minD(K_row, trials=500):
+    print("=== Auditing System A: 7R code min-D SK-KP (A1-0c, L3[37,57,58,59], D=3) ===")
+    s1_anf = _anf_deps_lsb(cl.S1)
+    s2_anf = _anf_deps_lsb(cl.S2)
+    _, _, _, _, fwd_cols, bwd_cols = get_mw_nibble_info(3, 19, "code")
+    ml_b = [[j for j in range(64) if (fwd_cols[j] >> y) & 1] for y in range(64)]
+    mr_b = [[j for j in range(64) if (bwd_cols[j] >> y) & 1] for y in range(64)]
+
+    def sbox_prop(sN, sL, rot, deps):
+        oN, oL = [{} for _ in range(64)], [0] * 64
+        for nib in range(16):
+            in_bits = [(4 * nib + k - rot) % 64 for k in range(4)]
+            for ob in range(4):
+                nl_v, lo_v = deps[ob]
+                sub, lin = {}, 0
+                for v in nl_v:
+                    idx = in_bits[v]
+                    sub = _s_union(sub, sN[idx])
+                    if sL[idx]:
+                        _s_add(sub, sL[idx])
+                for v in lo_v:
+                    idx = in_bits[v]
+                    sub = _s_union(sub, sN[idx])
+                    lin ^= sL[idx]
+                oN[4 * nib + ob], oL[4 * nib + ob] = sub, lin
+        return oN, oL
+
+    fLN, fLL = [{} for _ in range(64)], [0] * 64
+    fRN, fRL = [{} for _ in range(64)], [0] * 64
+    for t in range(3):
+        TN = [s.copy() for s in fLN]
+        TL = [fLL[i] ^ K_row[t + 1][i] for i in range(64)]
+        MLN, MLL = sbox_prop(fLN, fLL, 3, s1_anf)
+        MRN, MRL = sbox_prop(TN, TL, 19, s2_anf)
+        nLN, nLL = [], []
+        for y in range(64):
+            ny = fRN[y].copy()
+            ly = fRL[y] ^ K_row[t][y]
+            for idx in ml_b[y]:
+                ny = _s_union(ny, MLN[idx]); ly ^= MLL[idx]
+            for idx in mr_b[y]:
+                ny = _s_union(ny, MRN[idx]); ly ^= MRL[idx]
+            nLN.append(ny); nLL.append(ly)
+        fLN, fLL, fRN, fRL = nLN, nLL, TN, TL
+
+    bLN, bLL = [{} for _ in range(64)], [0] * 64
+    bRN, bRL = [{} for _ in range(64)], [0] * 64
+    for t in range(6, 2, -1):
+        TN = [s.copy() for s in bRN]
+        TL = bRL[:]
+        pLN = [s.copy() for s in TN]
+        pLL = [TL[i] ^ K_row[t + 1][i] for i in range(64)]
+        MLN, MLL = sbox_prop(pLN, pLL, 3, s1_anf)
+        MRN, MRL = sbox_prop(TN, TL, 19, s2_anf)
+        pRN, pRL = [], []
+        for y in range(64):
+            ny = bLN[y].copy()
+            ly = bLL[y] ^ K_row[t][y]
+            for idx in ml_b[y]:
+                ny = _s_union(ny, MLN[idx]); ly ^= MLL[idx]
+            for idx in mr_b[y]:
+                ny = _s_union(ny, MRN[idx]); ly ^= MRL[idx]
+            pRN.append(ny); pRL.append(ly)
+        bLN, bLL, bRN, bRL = pLN, pLL, pRN, pRL
+
+    ys = [37, 57, 58, 59]
+    fsub, bsub = {}, {}
+    for y in ys:
+        fsub = _s_union(fsub, fLN[y])
+        bsub = _s_union(bsub, bLN[y])
+    df, db = len(fsub), len(bsub)
+    dc = df + db - len(_s_union(fsub, bsub))
+    assert (df, db, dc) == (119, 119, 110)
+
+    V_fwd_only = gf2_nullspace(list(bsub.values()), 128)
+    V_bwd_only = gf2_nullspace(list(fsub.values()), 128)
+    assert len(V_fwd_only) == 9 and len(V_bwd_only) == 9
+    assert cl.gf2_rank(V_fwd_only + V_bwd_only) == 18
+
+    rng = random.Random(20260103)
+    rcs = [cl.rotl32(cl.RC0_128, j) for j in range(7)]
+    fwd_fail = bwd_fail = true_ok = null_ok = 0
+    for _ in range(trials):
+        K_true = rng.getrandbits(128)
+        d_fwd = linear_comb(V_fwd_only, rng.getrandbits(9))
+        d_bwd = linear_comb(V_bwd_only, rng.getrandbits(9))
+        rks_T, _, _ = cl.key_schedule_128(*vec128_to_k0k1(K_true), 7)
+        rks_F, _, _ = cl.key_schedule_128(*vec128_to_k0k1(K_true ^ d_bwd), 7)
+        rks_B, _, _ = cl.key_schedule_128(*vec128_to_k0k1(K_true ^ d_fwd), 7)
+        pts = [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(3)]
+        cts = [cl.encrypt_r(P[0], P[1], rks_T, rcs, 3, 19, "code") for P in pts]
+        L3_T = [cl.encrypt_r(P[0], P[1], rks_T[:3], rcs[:3], 3, 19, "code")[0] for P in pts]
+        L3_F = [cl.encrypt_r(P[0], P[1], rks_F[:3], rcs[:3], 3, 19, "code")[0] for P in pts]
+        L3_B = [cl.decrypt_r(C[0], C[1], rks_B[3:7], rcs[3:7], 3, 19, "code")[0] for C in cts]
+        sig_T = tuple(((L3_T[i] ^ L3_T[0]) >> y) & 1 for i in (1, 2) for y in ys)
+        sig_F = tuple(((L3_F[i] ^ L3_F[0]) >> y) & 1 for i in (1, 2) for y in ys)
+        sig_B = tuple(((L3_B[i] ^ L3_B[0]) >> y) & 1 for i in (1, 2) for y in ys)
+        if sig_F != sig_T: fwd_fail += 1
+        if sig_B != sig_T: bwd_fail += 1
+        if sig_F == sig_B == sig_T: true_ok += 1
+        rks_W, _, _ = cl.key_schedule_128(*vec128_to_k0k1(rng.getrandbits(128)), 7)
+        L3_W = [cl.decrypt_r(C[0], C[1], rks_W[3:7], rcs[3:7], 3, 19, "code")[0] for C in cts]
+        sig_W = tuple(((L3_W[i] ^ L3_W[0]) >> y) & 1 for i in (1, 2) for y in ys)
+        if sig_F == sig_W: null_ok += 1
+    T_full = math.log2(3 * ((3/7)*(2**df) + (4/7)*(2**db)) + (2**(128 - 8)))
+    print(f"  Live {trials} trials: fwd_fail={fwd_fail}, bwd_fail={bwd_fail}, true_ok={true_ok}/{trials}, null_ok={null_ok}/{trials} (exp ~{trials/256:.2f}), log2_T_full={T_full:.4f}")
+    assert fwd_fail == 0 and bwd_fail == 0 and true_ok == trials
+    return {"attack": "7R_code_minD_SK_KP", "ys_lsb": ys, "df": df, "db": db, "dc": dc,
+            "D": 3, "m": 4, "log2_T_full": round(T_full, 4),
+            "trials": trials, "true_ok": true_ok, "null_ok": null_ok}
+
 if __name__ == "__main__":
     K_row = build_key_rows_128(11)
+    r7 = audit_7r_code_minD(K_row, trials=500)
     r8 = audit_8r_code(K_row, trials=500)
     r9 = audit_9r_fig(K_row, trials=500)
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_1_results.json")
     with open(out_path, "w") as f:
-        json.dump({"8R_code": r8, "9R_fig": r9}, f, indent=2)
+        json.dump({"7R_code_minD": r7, "8R_code": r8, "9R_fig": r9}, f, indent=2)
     print(f"\nSaved {out_path}")

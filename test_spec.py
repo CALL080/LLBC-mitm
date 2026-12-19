@@ -1,4 +1,4 @@
-"""Compare independent LLBC implementations (True Eq. 5) on deterministic synthetic vectors and verify specs."""
+"""Compare independent LLBC implementations (published MixWord) on deterministic synthetic vectors and verify specs."""
 import json
 import random
 import sys

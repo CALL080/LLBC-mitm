@@ -82,8 +82,9 @@ def compute_exact_complexity(R, p, n5, n19, r_out=2, r_in_pp=True, k_in_bits=0):
         "feasible_sk_cp": bool(D_log2 < 128 and T_total_fullR_log2 < 256.0),
     }
 
-def check_kout_hi0_rank(R, dL_out):
-    """Verify exact GF(2) rank of (hi_0 [64b], hi_{R-1} [64b], mask_lo [4*n19], mask_lo_hi [4*n5]) across all linear H."""
+def check_kout_hi0_rank(R, dL_out, dR_in=None):
+    """Verify exact GF(2) rank of (hi_0 [64b], hi_{R-1} [64b], mask_lo [4*n19], mask_lo_hi [4*n5]) across all linear H.
+    Also reports active-only hi_0 rank if dR_in is provided."""
     n5_mask_rot = sum(0xF << (4*n) for n in range(16) if (rotl64(dL_out, B1) >> (4*n)) & 0xF)
     n19_mask_rot = sum(0xF << (4*n) for n in range(16) if (rotl64(dL_out, B2) >> (4*n)) & 0xF)
     mask_lo_hi = rotl64(n5_mask_rot, 64 - B1)
@@ -92,11 +93,19 @@ def check_kout_hi0_rank(R, dL_out):
     bits_lo_hi = [b for b in range(64) if (mask_lo_hi >> b) & 1]
     total_eqs = 64 + 64 + len(bits_lo) + len(bits_lo_hi)
 
+    active_hi0_bits = None
+    if dR_in is not None:
+        m5_in = sum(0xF << (4*n) for n in range(16) if (rotl64(dR_in, B1) >> (4*n)) & 0xF)
+        m19_in = sum(0xF << (4*n) for n in range(16) if (rotl64(dR_in, B2) >> (4*n)) & 0xF)
+        hi0_active_mask = rotl64(m5_in, 64 - B1) | rotl64(m19_in, 64 - B2)
+        active_hi0_bits = [b for b in range(64) if (hi0_active_mask >> b) & 1]
+
     ranks = {}
     for name, H_func, is_lin in make_H_completions():
         if not is_lin:
             continue
         M = np.zeros((total_eqs, 256), dtype=np.uint8)
+        M_act = np.zeros((len(active_hi0_bits) + 64 + len(bits_lo) + len(bits_lo_hi), 256), dtype=np.uint8) if active_hi0_bits is not None else None
         for col in range(256):
             kp0 = (1 << col) if col < 128 else 0
             kp1 = (1 << (col - 128)) if col >= 128 else 0
@@ -114,8 +123,24 @@ def check_kout_hi0_rank(R, dL_out):
                 M[row, col] = (lo_last >> b) & 1; row += 1
             for b in bits_lo_hi:
                 M[row, col] = (lo_hi >> b) & 1; row += 1
+            if M_act is not None:
+                ra = 0
+                for b in active_hi0_bits:
+                    M_act[ra, col] = (hi0 >> b) & 1; ra += 1
+                for b in range(64):
+                    M_act[ra, col] = (hi_last >> b) & 1; ra += 1
+                for b in bits_lo:
+                    M_act[ra, col] = (lo_last >> b) & 1; ra += 1
+                for b in bits_lo_hi:
+                    M_act[ra, col] = (lo_hi >> b) & 1; ra += 1
         rk = gf2_rank(M)
-        ranks[name] = {"eqs": total_eqs, "rank": rk, "remaining_key_bits": 256 - rk}
+        entry = {"eqs": total_eqs, "rank": rk, "remaining_key_bits": 256 - rk}
+        if M_act is not None:
+            rk_act = gf2_rank(M_act)
+            entry["active_hi0_bits"] = len(active_hi0_bits)
+            entry["active_hi0_eqs"] = M_act.shape[0]
+            entry["active_hi0_rank"] = rk_act
+        ranks[name] = entry
     return ranks
 
 if __name__ == "__main__":
@@ -138,8 +163,10 @@ if __name__ == "__main__":
         print(f"  {name}: D=2^{c['D_log2']}, T_match={c['T_match_fullR_log2']} (ops=2^{c['T_match_ops_log2']}), T_rec={c['T_rec_linH_fullR_log2']}, T_tot=2^{c['T_total_fullR_log2']} (margin={c['margin_vs_256_bits']}b), M=2^{c['M_log2']}")
 
     print("\n=== 2. Exact GF(2) Rank Audit of (hi_0, k_out) across all 4 Linear H Completions ===", flush=True)
-    ranks_11_fig = check_kout_hi0_rank(11, s11_fig[-1][0])
-    ranks_10_code = check_kout_hi0_rank(10, s10_code[-1][0])
+    ranks_10_fig = check_kout_hi0_rank(10, s10_fig[-1][0], s10_fig[0][1])
+    ranks_11_fig = check_kout_hi0_rank(11, s11_fig[-1][0], s11_fig[0][1])
+    ranks_10_code = check_kout_hi0_rank(10, s10_code[-1][0], s10_code[0][1])
+    print("  10R fig :", ranks_10_fig)
     print("  11R fig :", ranks_11_fig)
     print("  10R code:", ranks_10_code)
 
@@ -169,7 +196,7 @@ if __name__ == "__main__":
 
     report = {
         "p9_replay":p9, "candidate_costs": {"11R_fig": c11_fig, "10R_fig": c10_fig, "10R_code": c10_code},
-        "linear_H_rank_audit": {"10R_fig":check_kout_hi0_rank(10,s10_fig[-1][0]),"11R_fig": ranks_11_fig, "10R_code": ranks_10_code},
+        "linear_H_rank_audit": {"10R_fig": ranks_10_fig, "11R_fig": ranks_11_fig, "10R_code": ranks_10_code},
         "12R_fig_audit": {
             "1_PP_9_2_replay": c12_192,
             "2_8_2_standard": {**c12_282_std, "dR_in_n5": in_n5, "dR_in_n19": in_n19},

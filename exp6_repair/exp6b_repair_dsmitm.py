@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Clean-Room 5R DS-MITM Absorption Evaluation on Original & Repaired Rotations (Table 8 Panel A).
-Uses ONLY cleanroom_audit/cleanroom_llbc.py (True Eq. (5) MixWord).
+Uses ONLY cleanroom_audit/cleanroom_llbc.py (published MixWord).
 
 Exhaustively evaluates all 120 S2-aligned 2-nibble delta-sets x 64 target bits y (7,680 configs)
 for both `fig` and `code` branch orderings across:
@@ -33,7 +33,7 @@ import cleanroom_llbc as cl
 
 
 def mixword_bit_deps(b1: int, b2: int, order: str):
-    """Exact bit-level MixWord dependencies under True Eq. (5), LSB-first 0..63."""
+    """Exact bit-level MixWord dependencies under published MixWord, LSB-first 0..63."""
     s1_d = [[] for _ in range(64)]
     s2_d = [[] for _ in range(64)]
     for j in range(64):

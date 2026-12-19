@@ -68,6 +68,26 @@ if __name__ == "__main__":
         )
         results.append(res)
 
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(_REPO_ROOT / "specs" / "best_dmitm_256.json", encoding="utf-8") as f:
+        fig10 = json.load(f)["fig"]["10"]
+    delta_0x2 = int(fig10["delta"], 16)
+    y1_0x2 = int(fig10["f_yp"][0][0], 16)
+    y2_0x2 = int(fig10["f_yp"][0][1], 16)
+    mw0_0x2 = mixword(y2_0x2, y1_0x2, 5, 19)
+    in1_0x2, in2_0x2 = rotl64(delta_0x2, 5), rotl64(delta_0x2, 19)
+    tr_fig_0x2 = {
+        "p_theo": 10, "w0": 5, "delta": delta_0x2, "mw0": mw0_0x2,
+        "d_in": (delta_0x2, mw0_0x2), "d_out": (mw0_0x2, delta_0x2),
+        "y1": y1_0x2, "y2": y2_0x2,
+        "nibs1": [i for i in range(16) if (in1_0x2 >> (4 * i)) & 0xF],
+        "nibs2": [i for i in range(16) if (in2_0x2 >> (4 * i)) & 0xF],
+    }
+    res_fig_0x2 = run_100key_audit(
+        "LLBC-128-256 (5,19) fig  low-wt d=0x2 [5,0,5]",
+        "256", 5, 19, "fig", tr_fig_0x2, n_keys=100, n_pts=65536, seed=3003
+    )
+    results.append(res_fig_0x2)
     out_path = os.path.join(OUT_DIR, "fixed_key_519_collapse_free.json")
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
